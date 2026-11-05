@@ -42,6 +42,7 @@
 (require 'org)
 (require 'org-element)
 (require 'subr-x)
+(require 'cl-lib)
 
 (defgroup my/sync-keybindings nil
   "Keybindings reference synchronizer."
@@ -638,7 +639,170 @@ When DRY-RUN is non-nil, return report without modifying files."
           :added added-count
           :report (nreverse report-lines))))
 
-;;; User-Facing Interactive Command
+;;; Clash & Conflict Detection
+
+(defun my/sync-keys--split-key-chords (key-str)
+  "Split KEY-STR into individual chords/keys (e.g. \"C-c p f\" -> (\"C-c\" \"p\" \"f\"))."
+  (when (stringp key-str)
+    (split-string (string-trim key-str) "[ \t]+" t)))
+
+(defun my/sync-keys--is-chord-prefix (prefix-chords full-chords)
+  "Return non-nil if PREFIX-CHORDS is a strict prefix sequence of FULL-CHORDS."
+  (and (< (length prefix-chords) (length full-chords))
+       (let ((matches t)
+             (i 0))
+         (while (and matches (< i (length prefix-chords)))
+           (unless (string= (nth i prefix-chords) (nth i full-chords))
+             (setq matches nil))
+           (setq i (1+ i)))
+         matches)))
+
+(defun my/sync-keys--is-keymap-symbol (sym)
+  "Return non-nil if SYM represents a keymap or hydra dispatcher."
+  (when sym
+    (let ((name (symbol-name sym)))
+      (or (string-match-p "\\(-map\\|-command-map\\)$" name)
+          (string-match-p "/body$" name)
+          (memq sym '(ctl-x-map mode-specific-map help-map esc-map))))))
+
+(defun my/sync-keys--detect-clashes (config-file)
+  "Analyze CONFIG-FILE and detect keybinding collisions.
+Checks for same-scope duplicate keys, prefix conflicts, and
+cross-scope shadowing."
+  (let* ((bindings (my/sync-keys--extract-all-from-config config-file))
+         ;; Filter out bindings marked with @ignore or missing keys
+         (active-bindings (cl-remove-if (lambda (b)
+                                          (or (null (plist-get b :key))
+                                              (string= (plist-get b :key) "nil")
+                                              (plist-get (plist-get b :hint) :ignore)))
+                                        bindings))
+         (by-scope-and-key (make-hash-table :test 'equal))
+         (global-keys (make-hash-table :test 'equal))
+         (direct-clashes '())
+         (prefix-clashes '())
+         (cross-shadows '()))
+
+    ;; 1. Direct Same-Scope Collisions
+    (dolist (b active-bindings)
+      (let* ((k (plist-get b :key))
+             (s (plist-get b :scope))
+             (slot (format "%s::%s" s k)))
+        (puthash slot (cons b (gethash slot by-scope-and-key)) by-scope-and-key)
+        (when (string= s "Global")
+          (puthash k b global-keys))))
+
+    (maphash
+     (lambda (_slot blist)
+       (let* ((cmds (delete-dups (mapcar (lambda (x) (plist-get x :command)) blist))))
+         (when (> (length cmds) 1)
+           (let ((first-b (car blist)))
+             (push (list :key (plist-get first-b :key)
+                         :scope (plist-get first-b :scope)
+                         :commands cmds
+                         :bindings (reverse blist))
+                   direct-clashes)))))
+     by-scope-and-key)
+
+    ;; 2. Prefix vs. Leaf Shadowing
+    ;; If Command A is bound to "C-c a" (non-keymap) and Command B is bound to "C-c a b"
+    (dolist (b1 active-bindings)
+      (let ((k1 (plist-get b1 :key))
+            (c1 (plist-get b1 :command))
+            (s1 (plist-get b1 :scope)))
+        (unless (my/sync-keys--is-keymap-symbol c1)
+          (let ((chords1 (my/sync-keys--split-key-chords k1)))
+            (dolist (b2 active-bindings)
+              (let ((k2 (plist-get b2 :key))
+                    (c2 (plist-get b2 :command))
+                    (s2 (plist-get b2 :scope)))
+                (when (and (or (string= s1 s2)
+                               (string= s1 "Global")
+                               (string= s2 "Global"))
+                           (not (eq c1 c2))
+                           (my/sync-keys--is-chord-prefix chords1 (my/sync-keys--split-key-chords k2)))
+                  (push (list :prefix-key k1
+                              :prefix-cmd c1
+                              :prefix-scope s1
+                              :leaf-key k2
+                              :leaf-cmd c2
+                              :leaf-scope s2)
+                        prefix-clashes))))))))
+
+    ;; 3. Cross-Scope Shadowing (Informational)
+    ;; When a mode-map overrides a global binding with a different command
+    (dolist (b active-bindings)
+      (let ((s (plist-get b :scope))
+            (k (plist-get b :key))
+            (c (plist-get b :command)))
+        (when (and (not (string= s "Global"))
+                   (not (string= s "Hydra"))
+                   k)
+          (let ((global-b (gethash k global-keys)))
+            (when (and global-b
+                       (not (eq c (plist-get global-b :command)))
+                       (not (my/sync-keys--is-keymap-symbol c)))
+              (push (list :key k
+                          :global-cmd (plist-get global-b :command)
+                          :global-package (plist-get global-b :package)
+                          :mode-scope s
+                          :mode-cmd c
+                          :mode-package (plist-get b :package))
+                    cross-shadows))))))
+
+    (list :direct (nreverse direct-clashes)
+          :prefix (nreverse prefix-clashes)
+          :shadows (nreverse cross-shadows))))
+
+(defun my/sync-keys--format-clashes (clashes)
+  "Format CLASHES plist into a human-readable report string."
+  (let* ((direct (plist-get clashes :direct))
+         (prefix (plist-get clashes :prefix))
+         (shadows (plist-get clashes :shadows))
+         (lines '()))
+    (push "======================================================================" lines)
+    (push "KEYBINDING CLASH & SHADOW ANALYSIS" lines)
+    (push "======================================================================" lines)
+    (push (format "\n[1. DIRECT CONFLICTS IN SAME SCOPE] (%d detected)" (length direct)) lines)
+    (if (null direct)
+        (push "  ✓ No direct key collisions found. All same-scope bindings are unique." lines)
+      (dolist (c direct)
+        (push (format "  ✗ Shortcut ~%s~ in Scope [%s]:" (plist-get c :key) (plist-get c :scope)) lines)
+        (dolist (b (plist-get c :bindings))
+          (push (format "    - `%s` (package: %s, section: %s)"
+                        (plist-get b :command)
+                        (or (plist-get b :package) "core/emacs")
+                        (or (plist-get b :top-heading) "Unknown"))
+                lines))
+        (push "    Resolution: Reassign one shortcut or annotate with \"; @ignore\"." lines)))
+    (push (format "\n[2. PREFIX VS. LEAF SHADOWING] (%d detected)" (length prefix)) lines)
+    (if (null prefix)
+        (push "  ✓ No prefix collisions found. No regular commands shadow prefix chords." lines)
+      (dolist (p prefix)
+        (push (format "  ✗ Prefix collision between ~%s~ and ~%s~:"
+                      (plist-get p :prefix-key) (plist-get p :leaf-key))
+              lines)
+        (push (format "    - Prefix: `%s` [%s]" (plist-get p :prefix-cmd) (plist-get p :prefix-scope)) lines)
+        (push (format "    - Leaf:   `%s` [%s]" (plist-get p :leaf-cmd) (plist-get p :leaf-scope)) lines)
+        (push "    Resolution: A command cannot be bound to a prefix of another chord unless it is a keymap dispatcher." lines)))
+    (push (format "\n[3. CROSS-SCOPE SHADOWING] (%d informational)" (length shadows)) lines)
+    (if (null shadows)
+        (push "  ✓ No cross-scope shadowing detected." lines)
+      (dolist (s shadows)
+        (push (format "  • Shortcut ~%s~:" (plist-get s :key)) lines)
+        (push (format "    - Global: `%s` (package: %s)"
+                      (plist-get s :global-cmd)
+                      (or (plist-get s :global-package) "core/emacs"))
+              lines)
+        (push (format "    - Mode:   `%s` in [%s] (package: %s)"
+                      (plist-get s :mode-cmd)
+                      (plist-get s :mode-scope)
+                      (or (plist-get s :mode-package) "unknown"))
+              lines)
+        (push "    (Note: Mode-local maps intentionally override global bindings)" lines)))
+    (push "\n======================================================================" lines)
+    (string-join (nreverse lines) "\n")))
+
+;;; User-Facing Interactive Commands
 
 ;;;###autoload
 (defun my/sync-keybindings (&optional dry-run)
@@ -666,31 +830,75 @@ With prefix argument DRY-RUN, report changes without modifying the file."
         (message "%s: %d shortcuts updated, %d bindings added. See *Keybindings Sync Report*"
                  (if dry-run "Dry-run check" "Sync complete") updated added)))))
 
+;;;###autoload
+(defun my/check-key-clashes ()
+  "Analyze configuration for keybinding clashes and display a report."
+  (interactive)
+  (let* ((config (expand-file-name my/sync-keybindings-config-file user-emacs-directory)))
+    (unless (file-exists-p config)
+      (user-error "Configuration file %s does not exist" config))
+    (let* ((clashes (my/sync-keys--detect-clashes config))
+           (report (my/sync-keys--format-clashes clashes))
+           (direct-count (length (plist-get clashes :direct)))
+           (prefix-count (length (plist-get clashes :prefix))))
+      (with-output-to-temp-buffer "*Keybinding Clashes*"
+        (princ report))
+      (if (and (= direct-count 0) (= prefix-count 0))
+          (message "✓ No keybinding collisions found.")
+        (message "⚠ Found %d direct conflict(s) and %d prefix collision(s). See *Keybinding Clashes*"
+                 direct-count prefix-count)))))
+
 ;;; CLI Entry Point for Makefile
 
 (defun my/sync-keybindings-cli ()
   "Batch mode entry point for Makefile integration."
   (let* ((config (or (getenv "CONFIG_ORG") "config.org"))
          (ref (or (getenv "KEYBINDINGS_ORG") "keybindings.org"))
+         (check-clashes-only (or (member "--clashes" command-line-args-left)
+                                 (member "--check-clashes" command-line-args-left)))
          (dry-run (member "--check" command-line-args-left)))
     (unless (file-exists-p config)
       (princ (format "ERROR: %s not found\n" config))
       (kill-emacs 1))
-    (unless (file-exists-p ref)
-      (princ (format "ERROR: %s not found\n" ref))
-      (kill-emacs 1))
-    (princ (format "Scanning %s for keybindings and comment hints...\n" config))
-    (let* ((res (my/sync-keys--reconcile config ref dry-run))
-           (updated (plist-get res :updated))
-           (added (plist-get res :added))
-           (report (plist-get res :report)))
-      (if (and (= updated 0) (= added 0))
-          (princ (format "✓ %s is already up-to-date.\n" ref))
-        (princ (format "%s Summary: %d updated, %d added.\n"
-                       (if dry-run "Check" "Sync") updated added))
-        (dolist (line report)
-          (princ (format "  - %s\n" line))))
-      (kill-emacs 0))))
+
+    ;; Mode A: Check clashes only
+    (if check-clashes-only
+        (let* ((clashes (my/sync-keys--detect-clashes config))
+               (direct (plist-get clashes :direct))
+               (prefix (plist-get clashes :prefix)))
+          (princ (my/sync-keys--format-clashes clashes))
+          (princ "\n")
+          (if (or direct prefix)
+              (kill-emacs 1)
+            (kill-emacs 0)))
+
+      ;; Mode B: Sync or Check reference file
+      (unless (file-exists-p ref)
+        (princ (format "ERROR: %s not found\n" ref))
+        (kill-emacs 1))
+      (princ (format "Scanning %s for keybindings and comment hints...\n" config))
+      (let* ((res (my/sync-keys--reconcile config ref dry-run))
+             (updated (plist-get res :updated))
+             (added (plist-get res :added))
+             (report (plist-get res :report))
+             (clashes (and dry-run (my/sync-keys--detect-clashes config)))
+             (direct (and clashes (plist-get clashes :direct)))
+             (prefix (and clashes (plist-get clashes :prefix))))
+        (if (and (= updated 0) (= added 0))
+            (princ (format "✓ %s is already up-to-date.\n" ref))
+          (princ (format "%s Summary: %d updated, %d added.\n"
+                         (if dry-run "Check" "Sync") updated added))
+          (dolist (line report)
+            (princ (format "  - %s\n" line))))
+        (when dry-run
+          (if (or direct prefix)
+              (progn
+                (princ "\n")
+                (princ (my/sync-keys--format-clashes clashes))
+                (princ "\n")
+                (kill-emacs 1))
+            (princ "✓ No keybinding clashes detected.\n")))
+        (kill-emacs 0)))))
 
 (provide 'sync-keybindings)
 ;;; sync-keybindings.el ends here

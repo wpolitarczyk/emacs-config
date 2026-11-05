@@ -12,7 +12,7 @@ KEYBINDINGS_ORG := keybindings.org
 SNIPPETS_DIR    := snippets
 SCRIPTS_DIR     := scripts
 
-.PHONY: all tangle build test test-syntax test-load compile install link symlink clean uninstall sync-keys check-keys help
+.PHONY: all tangle build test test-syntax test-load compile install link symlink clean uninstall sync-keys check-keys check-clashes key-clashes help
 
 # Default target: tangle config.org into config.el
 all: $(GEN_EL)
@@ -58,6 +58,10 @@ sync-keys keybindings-sync: $(SRC_ORG)
 # Check if keybindings.org is in sync with config.org (dry-run report)
 check-keys: $(SRC_ORG)
 	@$(EMACS) -Q --batch -l scripts/sync-keybindings.el -f my/sync-keybindings-cli -- --check
+
+# Check for keybinding clashes (direct conflicts, prefix collisions, cross-scope shadowing)
+check-clashes key-clashes: $(SRC_ORG)
+	@$(EMACS) -Q --batch -l scripts/sync-keybindings.el -f my/sync-keybindings-cli -- --clashes
 
 # Install files to ~/.emacs.d (copies init.el, config.org, config.el, keybindings.org, snippets, and scripts)
 install: $(GEN_EL) $(KEYBINDINGS_ORG)
@@ -124,6 +128,7 @@ help:
 	@echo "  compile     - Byte-compile $(GEN_EL) into $(GEN_ELC)"
 	@echo "  sync-keys   - Synchronize $(KEYBINDINGS_ORG) with $(SRC_ORG)"
 	@echo "  check-keys  - Dry-run check of $(KEYBINDINGS_ORG) vs $(SRC_ORG)"
+	@echo "  check-clashes - Detect keybinding collisions, prefix conflicts & shadowing"
 	@echo "  install     - Copy configuration files to $(TARGET_DIR)"
 	@echo "  link        - Symlink configuration files to $(TARGET_DIR)"
 	@echo "  clean       - Remove generated $(GEN_EL) and $(GEN_ELC) files"
