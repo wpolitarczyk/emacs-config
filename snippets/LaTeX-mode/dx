@@ -1,0 +1,5 @@
+# -*- mode: snippet -*-
+# name: dx
+# key: dx
+# --
+\,\mathrm{d}${1:x} $0
