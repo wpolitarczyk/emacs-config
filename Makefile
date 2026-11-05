@@ -12,7 +12,7 @@ KEYBINDINGS_ORG := keybindings.org
 SNIPPETS_DIR    := snippets
 SCRIPTS_DIR     := scripts
 
-.PHONY: all tangle build test test-syntax test-load compile install link symlink clean uninstall sync-keys check-keys check-clashes key-clashes help
+.PHONY: all tangle build test test-syntax test-load compile install link symlink clean uninstall sync-keys check-keys check-clashes key-clashes diff-snippets import-snippets help
 
 # Default target: tangle config.org into config.el
 all: $(GEN_EL)
@@ -63,6 +63,29 @@ check-keys: $(SRC_ORG)
 check-clashes key-clashes: $(SRC_ORG)
 	@$(EMACS) -Q --batch -l scripts/sync-keybindings.el -f my/sync-keybindings-cli -- --clashes
 
+# Compare snippets between repository and ~/.emacs.d
+diff-snippets:
+	@if [ -d $(TARGET_DIR)/$(SNIPPETS_DIR) ] && [ ! -L $(TARGET_DIR)/$(SNIPPETS_DIR) ]; then \
+		echo "Comparing $(CURDIR)/$(SNIPPETS_DIR) with $(TARGET_DIR)/$(SNIPPETS_DIR)..."; \
+		diff -ru $(CURDIR)/$(SNIPPETS_DIR) $(TARGET_DIR)/$(SNIPPETS_DIR) || true; \
+	elif [ -L $(TARGET_DIR)/$(SNIPPETS_DIR) ]; then \
+		echo "$(TARGET_DIR)/$(SNIPPETS_DIR) is a symlink to $(CURDIR)/$(SNIPPETS_DIR). All snippets are directly shared."; \
+	else \
+		echo "$(TARGET_DIR)/$(SNIPPETS_DIR) does not exist."; \
+	fi
+
+# Import new or modified snippets from ~/.emacs.d back into the repository
+import-snippets:
+	@if [ -d $(TARGET_DIR)/$(SNIPPETS_DIR) ] && [ ! -L $(TARGET_DIR)/$(SNIPPETS_DIR) ]; then \
+		echo "Importing snippets from $(TARGET_DIR)/$(SNIPPETS_DIR) -> $(CURDIR)/$(SNIPPETS_DIR)..."; \
+		cp -R $(TARGET_DIR)/$(SNIPPETS_DIR)/ $(CURDIR)/$(SNIPPETS_DIR)/; \
+		echo "Import complete. Run 'git status' to inspect new/modified snippets."; \
+	elif [ -L $(TARGET_DIR)/$(SNIPPETS_DIR) ]; then \
+		echo "$(TARGET_DIR)/$(SNIPPETS_DIR) is a symlink to this repository. All snippets are already in the repository."; \
+	else \
+		echo "$(TARGET_DIR)/$(SNIPPETS_DIR) does not exist."; \
+	fi
+
 # Install files to ~/.emacs.d (copies init.el, config.org, config.el, keybindings.org, snippets, and scripts)
 install: $(GEN_EL) $(KEYBINDINGS_ORG)
 	@echo "Installing configuration to $(TARGET_DIR)..."
@@ -74,6 +97,16 @@ install: $(GEN_EL) $(KEYBINDINGS_ORG)
 	@if [ -f private.el ] && [ ! -f $(TARGET_DIR)/private.el ]; then \
 		cp -f private.el $(TARGET_DIR)/private.el; \
 		echo "Installed private.el to $(TARGET_DIR)/private.el"; \
+	fi
+	@if [ -d $(TARGET_DIR)/$(SNIPPETS_DIR) ] && [ ! -L $(TARGET_DIR)/$(SNIPPETS_DIR) ]; then \
+		if ! diff -r -q $(CURDIR)/$(SNIPPETS_DIR) $(TARGET_DIR)/$(SNIPPETS_DIR) >/dev/null 2>&1; then \
+			BACKUP_DIR="$(TARGET_DIR)/.snippets.backup.$$(date +%Y%m%d_%H%M%S)"; \
+			echo "Notice: Local snippets in $(TARGET_DIR)/$(SNIPPETS_DIR) differ from repository."; \
+			echo "Creating safety backup at $$BACKUP_DIR..."; \
+			cp -R $(TARGET_DIR)/$(SNIPPETS_DIR) "$$BACKUP_DIR"; \
+			echo "Importing local snippets before install..."; \
+			cp -R $(TARGET_DIR)/$(SNIPPETS_DIR)/ $(CURDIR)/$(SNIPPETS_DIR)/; \
+		fi; \
 	fi
 	mkdir -p $(TARGET_DIR)/$(SNIPPETS_DIR)
 	cp -R $(SNIPPETS_DIR)/ $(TARGET_DIR)/$(SNIPPETS_DIR)/
@@ -89,7 +122,16 @@ link symlink: $(GEN_EL) $(KEYBINDINGS_ORG)
 	ln -sf $(CURDIR)/$(SRC_ORG) $(TARGET_DIR)/$(SRC_ORG)
 	ln -sf $(CURDIR)/$(GEN_EL) $(TARGET_DIR)/$(GEN_EL)
 	ln -sf $(CURDIR)/$(KEYBINDINGS_ORG) $(TARGET_DIR)/$(KEYBINDINGS_ORG)
+	@if [ -d $(TARGET_DIR)/$(SNIPPETS_DIR) ] && [ ! -L $(TARGET_DIR)/$(SNIPPETS_DIR) ]; then \
+		echo "Notice: $(TARGET_DIR)/$(SNIPPETS_DIR) is a physical directory."; \
+		echo "Importing local snippets into repository before symlinking..."; \
+		cp -R $(TARGET_DIR)/$(SNIPPETS_DIR)/ $(CURDIR)/$(SNIPPETS_DIR)/; \
+		rm -rf $(TARGET_DIR)/$(SNIPPETS_DIR); \
+	fi
 	ln -sfn $(CURDIR)/$(SNIPPETS_DIR) $(TARGET_DIR)/$(SNIPPETS_DIR)
+	@if [ -d $(TARGET_DIR)/$(SCRIPTS_DIR) ] && [ ! -L $(TARGET_DIR)/$(SCRIPTS_DIR) ]; then \
+		rm -rf $(TARGET_DIR)/$(SCRIPTS_DIR); \
+	fi
 	ln -sfn $(CURDIR)/$(SCRIPTS_DIR) $(TARGET_DIR)/$(SCRIPTS_DIR)
 	@if [ -f $(CURDIR)/private.el ] && [ ! -e $(TARGET_DIR)/private.el ]; then \
 		ln -sf $(CURDIR)/private.el $(TARGET_DIR)/private.el; \
@@ -129,6 +171,8 @@ help:
 	@echo "  sync-keys   - Synchronize $(KEYBINDINGS_ORG) with $(SRC_ORG)"
 	@echo "  check-keys  - Dry-run check of $(KEYBINDINGS_ORG) vs $(SRC_ORG)"
 	@echo "  check-clashes - Detect keybinding collisions, prefix conflicts & shadowing"
+	@echo "  diff-snippets - Compare snippets between repo and $(TARGET_DIR)"
+	@echo "  import-snippets - Import new/modified snippets from $(TARGET_DIR) into repo"
 	@echo "  install     - Copy configuration files to $(TARGET_DIR)"
 	@echo "  link        - Symlink configuration files to $(TARGET_DIR)"
 	@echo "  clean       - Remove generated $(GEN_EL) and $(GEN_ELC) files"
