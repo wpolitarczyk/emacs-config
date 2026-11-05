@@ -10,8 +10,9 @@ GEN_ELC         := config.elc
 INIT_EL         := init.el
 KEYBINDINGS_ORG := keybindings.org
 SNIPPETS_DIR    := snippets
+SCRIPTS_DIR     := scripts
 
-.PHONY: all tangle build test test-syntax test-load compile install link symlink clean uninstall help
+.PHONY: all tangle build test test-syntax test-load compile install link symlink clean uninstall sync-keys check-keys help
 
 # Default target: tangle config.org into config.el
 all: $(GEN_EL)
@@ -49,7 +50,16 @@ test-load: $(GEN_EL)
 		--eval '(load-file "$<")' \
 		--eval '(message "Load test PASSED: $< loaded cleanly.")'
 
-# Install files to ~/.emacs.d (copies init.el, config.org, config.el, keybindings.org, and snippets)
+# Synchronize keybindings.org with keybindings and comment hints from config.org
+sync-keys keybindings-sync: $(SRC_ORG)
+	@echo "Synchronizing $(KEYBINDINGS_ORG) with $(SRC_ORG)..."
+	@$(EMACS) -Q --batch -l scripts/sync-keybindings.el -f my/sync-keybindings-cli
+
+# Check if keybindings.org is in sync with config.org (dry-run report)
+check-keys: $(SRC_ORG)
+	@$(EMACS) -Q --batch -l scripts/sync-keybindings.el -f my/sync-keybindings-cli -- --check
+
+# Install files to ~/.emacs.d (copies init.el, config.org, config.el, keybindings.org, snippets, and scripts)
 install: $(GEN_EL) $(KEYBINDINGS_ORG)
 	@echo "Installing configuration to $(TARGET_DIR)..."
 	mkdir -p $(TARGET_DIR)
@@ -63,6 +73,8 @@ install: $(GEN_EL) $(KEYBINDINGS_ORG)
 	fi
 	mkdir -p $(TARGET_DIR)/$(SNIPPETS_DIR)
 	cp -R $(SNIPPETS_DIR)/ $(TARGET_DIR)/$(SNIPPETS_DIR)/
+	mkdir -p $(TARGET_DIR)/$(SCRIPTS_DIR)
+	cp -R $(SCRIPTS_DIR)/ $(TARGET_DIR)/$(SCRIPTS_DIR)/
 	@echo "Installation complete."
 
 # Symlink files to ~/.emacs.d (useful for active development in repo)
@@ -74,6 +86,7 @@ link symlink: $(GEN_EL) $(KEYBINDINGS_ORG)
 	ln -sf $(CURDIR)/$(GEN_EL) $(TARGET_DIR)/$(GEN_EL)
 	ln -sf $(CURDIR)/$(KEYBINDINGS_ORG) $(TARGET_DIR)/$(KEYBINDINGS_ORG)
 	ln -sfn $(CURDIR)/$(SNIPPETS_DIR) $(TARGET_DIR)/$(SNIPPETS_DIR)
+	ln -sfn $(CURDIR)/$(SCRIPTS_DIR) $(TARGET_DIR)/$(SCRIPTS_DIR)
 	@if [ -f $(CURDIR)/private.el ] && [ ! -e $(TARGET_DIR)/private.el ]; then \
 		ln -sf $(CURDIR)/private.el $(TARGET_DIR)/private.el; \
 		echo "Symlinked private.el to $(TARGET_DIR)/private.el"; \
@@ -94,6 +107,10 @@ uninstall:
 		rm -f $(TARGET_DIR)/$(SNIPPETS_DIR); \
 		echo "Removed symlinked snippets directory."; \
 	fi
+	@if [ -L $(TARGET_DIR)/$(SCRIPTS_DIR) ]; then \
+		rm -f $(TARGET_DIR)/$(SCRIPTS_DIR); \
+		echo "Removed symlinked scripts directory."; \
+	fi
 	@echo "Uninstallation complete (custom user data in $(TARGET_DIR) preserved)."
 
 # Display help information
@@ -105,6 +122,8 @@ help:
 	@echo "  test-syntax - Check syntax of $(GEN_EL) (reader-level validation)"
 	@echo "  test-load   - Test loading $(GEN_EL) with Emacs in batch mode"
 	@echo "  compile     - Byte-compile $(GEN_EL) into $(GEN_ELC)"
+	@echo "  sync-keys   - Synchronize $(KEYBINDINGS_ORG) with $(SRC_ORG)"
+	@echo "  check-keys  - Dry-run check of $(KEYBINDINGS_ORG) vs $(SRC_ORG)"
 	@echo "  install     - Copy configuration files to $(TARGET_DIR)"
 	@echo "  link        - Symlink configuration files to $(TARGET_DIR)"
 	@echo "  clean       - Remove generated $(GEN_EL) and $(GEN_ELC) files"

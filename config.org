@@ -170,7 +170,13 @@ Quick helper functions to reload or open the configuration without having to man
           (find-file-read-only file)
         (message "Keybindings reference file not found at %s" file))))
 
+  ;; @key Quick Discovery Tools (When You Forget a Key) | Open keybindings reference guide in read-only mode
   (global-set-key (kbd "C-c ?") #'my/show-keybindings-reference)
+
+  ;; Load keybindings synchronizer script if available
+  (let ((sync-script (expand-file-name "scripts/sync-keybindings.el" user-emacs-directory)))
+    (when (file-exists-p sync-script)
+      (load sync-script t t)))
 #+end_src
 
 *** Window Scrolling Behavior
@@ -956,8 +962,8 @@ By default, Emacs views PDF documents using ~doc-view-mode~, which relies on ext
     :mode ("\\.pdf\\'" . pdf-view-mode)
     :magic ("%PDF" . pdf-view-mode)
     :bind (:map pdf-view-mode-map
-           ("C-s"   . isearch-forward)
-           ("C-c s" . my/pdf-check-signatures))
+           ("C-s"   . isearch-forward)             ; @key PDF Document Viewer | Search text within active PDF
+           ("C-c s" . my/pdf-check-signatures))   ; @key PDF Document Viewer | Verify digital cryptographic signatures
     :custom
     (pdf-view-display-size 'fit-page)
     :hook
@@ -1025,8 +1031,8 @@ By setting ~ls-lisp-use-insert-directory-program nil~ and loading ~ls-lisp~, Ema
     :hook
     (dired-mode . auto-revert-mode)
     :bind (:map dired-mode-map
-           ("e" . my/ediff-files-in-dired)
-           ("V" . my/dired-open-pdf-in-preview))
+           ("e" . my/ediff-files-in-dired)          ; @key File & Directory Operations (Dired) | Interactive Ediff between marked files
+           ("V" . my/dired-open-pdf-in-preview))   ; @key File & Directory Operations (Dired) | Open PDF in external macOS Preview
     :config
     ;; Fix for macOS: use Emacs' internal Lisp implementation of ls
     ;; to support --group-directories-first without external GNU coreutils
@@ -1113,19 +1119,19 @@ Extensions from the popular **[[https://github.com/Fuco1/dired-hacks][dired-hack
   (use-package dired-subtree
     :after dired
     :bind (:map dired-mode-map
-           ("TAB"       . dired-subtree-toggle)
-           ("<backtab>" . dired-subtree-cycle)))
+           ("TAB"       . dired-subtree-toggle)    ; @key File & Directory Operations (Dired) | Expand or collapse directory subtree
+           ("<backtab>" . dired-subtree-cycle)))   ; @key File & Directory Operations (Dired) | Cycle expansion depth of directory subtree
 
   ;; Dynamic interactive filtering by typing
   (use-package dired-narrow
     :bind (:map dired-mode-map
-           ("[" . dired-narrow)))
+           ("[" . dired-narrow)))                  ; @key File & Directory Operations (Dired) | Live interactive filename filter
 
   ;; Toggle visibility of dotfiles with '.'
   (use-package dired-hide-dotfiles
     :hook (dired-mode . dired-hide-dotfiles-mode)
     :bind (:map dired-mode-map
-           ("." . dired-hide-dotfiles-mode)))
+           ("." . dired-hide-dotfiles-mode)))      ; @key File & Directory Operations (Dired) | Toggle visibility of hidden dotfiles
 
   ;; Visual PDF diffing with diff-pdf
   (use-package diffpdf)
@@ -1133,7 +1139,7 @@ Extensions from the popular **[[https://github.com/Fuco1/dired-hacks][dired-hack
   ;; Display latest Git commit info alongside files (toggle with ')')
   (use-package dired-git-info
     :bind (:map dired-mode-map
-           (")" . dired-git-info-mode)))
+           (")" . dired-git-info-mode)))           ; @key File & Directory Operations (Dired) | Toggle inline Git commit info in listing
 #+end_src
 
 ** Dired Filters and Grouping (dired-filter)
@@ -1411,8 +1417,8 @@ The combination of ~consult~, ~embark-consult~, and ~wgrep~ provides a project-w
   (use-package wgrep
     :commands wgrep-change-to-wgrep-mode
     :bind (:map grep-mode-map
-                ("C-c C-p" . wgrep-change-to-wgrep-mode)
-                ("C-x C-q" . wgrep-change-to-wgrep-mode))
+                ("C-c C-p" . wgrep-change-to-wgrep-mode) ; @key Minibuffer, Search & Outline | Grep Mode | Edit grep/ripgrep buffer directly
+                ("C-x C-q" . wgrep-change-to-wgrep-mode)) ; @ignore
     :config
     ;; Automatically save modified file buffers when finishing edits (C-c C-c)
     (setq wgrep-auto-save-buffer t))
@@ -1447,8 +1453,8 @@ It facilitates swift, project-oriented navigation without manual path traversal:
   (use-package projectile
     :demand t
     :bind-keymap
-    ("C-c p" . projectile-command-map)
-    ("s-p"   . projectile-command-map) ; Command-p for macOS users
+    ("C-c p" . projectile-command-map)        ; @key Minibuffer, Search & Outline | Project management commands dispatcher
+    ("s-p"   . projectile-command-map)        ; @ignore
     :custom
     ;; Use standard completing-read (seamless Vertico + Orderless integration)
     (projectile-completion-system 'default)
@@ -1591,7 +1597,7 @@ When integrated into Emacs' native ~xref~ system, it serves as an instant defini
     :after (lsp-mode consult)
     :commands (consult-lsp-symbols consult-lsp-diagnostics)
     :bind (:map lsp-mode-map
-                ([remap xref-find-apropos] . consult-lsp-symbols)))
+                ([remap xref-find-apropos] . consult-lsp-symbols))) ; @key Coding & AI Intelligence | LSP Buffers | Search workspace symbols via Consult
 #+end_src
 
 *** Archived Helm-LSP Integration
@@ -1714,10 +1720,10 @@ Configures Emacs' built-in ~python~ mode for 4-space indentation and ~python3~ i
   (use-package company
     :hook (prog-mode . company-mode)
     :bind (:map company-active-map
-                ("<tab>" . company-complete-selection)
-                ("TAB"   . company-complete-selection)
-                ("C-n"   . company-select-next)
-                ("C-p"   . company-select-previous))
+                ("<tab>" . company-complete-selection)  ; @key Snippets & Bilingual Spellcheck | Accept active autocompletion candidate
+                ("TAB"   . company-complete-selection)  ; @ignore
+                ("C-n"   . company-select-next)         ; @ignore
+                ("C-p"   . company-select-previous))    ; @ignore
     :custom
     (company-minimum-prefix-length 1)
     (company-idle-delay 0.0)
@@ -1824,8 +1830,8 @@ Custom local pairs are registered for LaTeX equations (~\[ \]~, ~\( \)~, ~\{ \}~
            (org-mode . smartparens-mode)
            (LaTeX-mode . smartparens-mode))
     :bind (:map smartparens-mode-map
-                ("C-M-f" . sp-forward-sexp)
-                ("C-M-b" . sp-backward-sexp))
+                ("C-M-f" . sp-forward-sexp)   ; @key Editing & Undo Management | Jump forward across balanced sexp
+                ("C-M-b" . sp-backward-sexp))  ; @key Editing & Undo Management | Jump backward across balanced sexp
     :config
     (require 'smartparens-config)
     ;; Prevent accidental deletion of half a pair
@@ -1889,10 +1895,10 @@ Structural manipulation (barfing, slurping, wrapping, transposing, and sexp trav
 
 #+begin_src emacs-lisp
   (use-package helpful
-    :bind (("C-h f" . helpful-function)
-           ("C-h v" . helpful-variable)
-           ("C-h k" . helpful-key)
-           ("C-c C-." . helpful-at-point)))
+    :bind (("C-h f"   . helpful-function)     ; @key Quick Discovery Tools (When You Forget a Key) | Inspect function definition & docstring
+           ("C-h v"   . helpful-variable)     ; @key Quick Discovery Tools (When You Forget a Key) | Inspect variable value & documentation
+           ("C-h k"   . helpful-key)          ; @key Quick Discovery Tools (When You Forget a Key) | Press any key to inspect its command & docs
+           ("C-c C-." . helpful-at-point)))   ; @key Quick Discovery Tools (When You Forget a Key) | Inspect symbol under point
 #+end_src
 
 *** Rapid Project Compilation
@@ -1970,7 +1976,7 @@ We bind standard Git prefix keys (~C-x v ...~) and a dedicated Hydra on ~C-x v h
     :diminish git-gutter-mode
     :hook ((text-mode . git-gutter-mode)
            (prog-mode . git-gutter-mode))
-    :bind (("C-x C-g" . git-gutter)
+    :bind (("C-x C-g" . git-gutter)                 ; @key Git & Version Control | Toggle gutter diff fringe indicators
            ("C-x v =" . git-gutter:popup-hunk)
            ("C-x v p" . git-gutter:previous-hunk)
            ("C-x v n" . git-gutter:next-hunk)
@@ -2209,7 +2215,7 @@ Previously, ~helm-bibtex~ provided citation and bibliography search within the H
 
 #+begin_src emacs-lisp
   ;; Helm integration for citations (Archived)
-  (use-package helm-bibtex
+  (use-package helm-bibtex ; @ignore
     :bind (("C-c b" . my/helm-bibtex-project)
            :map helm-command-map
            ("b" . my/helm-bibtex-project))
@@ -2841,9 +2847,9 @@ Key settings:
 #+begin_src emacs-lisp
   (use-package consult-flycheck
     :after (consult flycheck)
-    :bind (("M-g f" . consult-flycheck)
+    :bind (("M-g f" . consult-flycheck)     ; @key Snippets & Bilingual Spellcheck | Live fuzzy search of all diagnostics in buffer
            :map flycheck-command-map
-           ("c" . consult-flycheck)))
+           ("c"     . consult-flycheck)))   ; @ignore
 #+end_src
 
 ** Floating Error Tooltips (flycheck-popup-tip)
@@ -2966,8 +2972,8 @@ Bound to ~C-M-;~ and ~C-c f c~.
   (use-package flyspell-correct
     :after flyspell
     :bind (:map flyspell-mode-map
-                ("C-M-;" . flyspell-correct-wrapper)
-                ("C-c f c" . flyspell-correct-wrapper))
+                ("C-c f c" . flyspell-correct-wrapper)  ; @key Snippets & Bilingual Spellcheck | Jump to nearest misspelling with fuzzy suggestions
+                ("C-M-;"   . flyspell-correct-wrapper)) ; @ignore
     :config
     ;; Leverage standard completing-read (Vertico + Orderless)
     (setq flyspell-correct-interface #'flyspell-correct-completing-read))
