@@ -465,6 +465,26 @@ On macOS, graphical GUI applications launched from the Finder or Dock do not run
       (exec-path-from-shell-initialize)))
 #+end_src
 
+** Remote Editing & Docker Containers (TRAMP)
+
+Emacs 29+ includes ~tramp-container.el~, providing built-in TRAMP support for ~/docker:~ (and similar container) paths such as ~/docker:container:/path/to/file~.
+
+When the local macOS shell is not ~/bin/zsh~ or ~/bin/bash~ (for example, Homebrew ~fish~ or ~/opt/homebrew/bin/zsh~), TRAMP may otherwise inherit an incompatible ~shell-file-name~ when opening shells or running commands inside a container. Defining a ~remote-sh~ connection-local profile binds ~shell-file-name~ to ~"/bin/sh"~ for all Docker TRAMP buffers.
+
+- *Manual*: [[https://www.gnu.org/software/emacs/manual/html_node/tramp/][GNU Emacs TRAMP Manual]]
+
+#+begin_src emacs-lisp
+  (use-package tramp-container
+    :ensure nil ; Built into Emacs 29+
+    :demand t
+    :config
+    (with-eval-after-load 'tramp
+      (connection-local-set-profile-variables
+       'remote-sh '((shell-file-name . "/bin/sh")))
+      (connection-local-set-profiles
+       '(:application tramp :protocol "docker") 'remote-sh)))
+#+end_src
+
 ** Undo Management
 
 *** Visual Undo Tree with vundo
