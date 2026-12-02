@@ -2255,6 +2255,182 @@ Previously, ~helm-bibtex~ provided citation and bibliography search within the H
             (default    . bibtex-completion-format-citation-default))))
 #+end_src
 
+** One-Sentence-Per-Line Formatting
+
+To keep LaTeX diffs clean and line-by-line, ~my/latex-one-sentence-per-line~ reformats the active region or entire buffer so each sentence occupies a single line. It preserves display math (~\[...\]~, ~$$...$$~, ~equation~, ~align~, etc.), verbatim/code environments, comments, and structural commands, and avoids splitting inside inline math (~$...$~, ~\(...)~) or after common abbreviations.
+
+#+begin_src emacs-lisp
+  (require 'subr-x)
+
+  (defvar my/latex-skip-environments
+    '("equation" "equation*" "align" "align*" "gather" "gather*"
+      "multline" "multline*" "flalign" "flalign*" "alignat" "alignat*"
+      "eqnarray" "eqnarray*" "displaymath" "verbatim" "verbatim*"
+      "lstlisting" "minted" "comment" "tikzpicture" "tabular" "tabular*")
+    "LaTeX environments whose contents should not be reflowed.")
+
+  (defvar my/latex-abbreviations
+    '("e.g." "i.e." "etc." "vs." "cf." "ca." "approx." "resp."
+      "al." "Fig." "Figs." "Eq." "Eqs." "Sec." "Secs." "Ch."
+      "Thm." "Lem." "Prop." "Cor." "Def." "Rem." "Ex."
+      "Ref." "Refs." "No." "Vol." "pp." "ed." "eds."
+      "Dr." "Prof." "Mr." "Mrs." "Ms." "St.")
+    "Abbreviations that should not trigger a sentence break.")
+
+  (defun my/latex--line-has-comment-p (line)
+    "Return non-nil if LINE contains an unescaped % comment."
+    (string-match-p "\\(?:^\\|[^\\]\\)\\(?:\\\\\\\\\\)*%" line))
+
+  (defun my/latex--structural-line-p (trimmed)
+    "Return non-nil if TRIMMED line should not be joined with adjacent prose."
+    (or (string-empty-p trimmed)
+        (string-prefix-p "%" trimmed)
+        (string-match-p
+         (concat "^\\\\\\("
+                 "documentclass\\|usepackage\\|begin{\\|end{"
+                 "\\|part\\|chapter\\|section\\|subsection\\|subsubsection\\|paragraph"
+                 "\\|title\\|author\\|date\\|maketitle\\|tableofcontents"
+                 "\\|item\\b\\|label{\\|caption\\|includegraphics"
+                 "\\|bibliography\\|bibliographystyle\\|printbibliography"
+                 "\\|newpage\\|clearpage\\|pagebreak\\|hline\\|toprule\\|midrule\\|bottomrule"
+                 "\\|\\\\"
+                 "\\)")
+         trimmed)))
+
+  (defun my/latex--split-sentences (text)
+    "Split prose TEXT into one sentence per line, respecting inline math and abbreviations."
+    (let ((i 0)
+          (len (length text))
+          (in-dollar nil)
+          (in-paren-math nil)
+          (out '())
+          (start 0))
+      (while (< i len)
+        (let ((ch (aref text i)))
+          (cond
+           ;; Escaped character or \( \)
+           ((= ch ?\\)
+            (cond
+             ((and (not in-dollar) (< (1+ i) len) (= (aref text (1+ i)) ?\())
+              (setq in-paren-math t
+                    i (+ i 2)))
+             ((and in-paren-math (< (1+ i) len) (= (aref text (1+ i)) ?\)))
+              (setq in-paren-math nil
+                    i (+ i 2)))
+             (t (setq i (+ i 2)))))
+           ;; Inline $...$
+           ((and (= ch ?$) (not in-paren-math))
+            (setq in-dollar (not in-dollar)
+                  i (1+ i)))
+           ;; Potential sentence end outside inline math
+           ((and (not in-dollar)
+                 (not in-paren-math)
+                 (memq ch '(?. ?! ??)))
+            (let ((punct-pos i)
+                  (end-pos (1+ i)))
+              ;; Keep closing quotes/parens/brackets/braces on the same sentence
+              (while (and (< end-pos len)
+                          (memq (aref text end-pos) '(?' ?\" ?\) ?\] ?\} ?” ?’)))
+                (setq end-pos (1+ end-pos)))
+              (if (and (< end-pos len)
+                       (memq (aref text end-pos) '(?\s ?\t)))
+                  (let ((ws-end end-pos)
+                        (word-start punct-pos))
+                    (while (and (> word-start start)
+                                (not (memq (aref text (1- word-start)) '(?\s ?\t ?\( ?\[ ?\{))))
+                      (setq word-start (1- word-start)))
+                    (let ((token (substring text word-start (1+ punct-pos))))
+                      (while (and (< ws-end len)
+                                  (memq (aref text ws-end) '(?\s ?\t)))
+                        (setq ws-end (1+ ws-end)))
+                      (if (or (member token my/latex-abbreviations)
+                              (string-match-p "\\`[A-Z]\\.\\'" token)
+                              (= ws-end len))
+                          (setq i ws-end)
+                        (push (string-trim (substring text start end-pos)) out)
+                        (setq start ws-end
+                              i ws-end))))
+                (setq i (1+ i)))))
+           (t (setq i (1+ i))))))
+      (when (< start len)
+        (let ((tail (string-trim (substring text start))))
+          (unless (string-empty-p tail)
+            (push tail out))))
+      (mapconcat #'identity (nreverse out) "\n")))
+
+  (defun my/latex-one-sentence-per-line (&optional beg end)
+    "Reformat LaTeX prose so each sentence occupies one line.
+Preserves display math (\\[...\\], $$...$$, equation/align/etc.),
+verbatim/code environments, comments, and structural commands.
+If region is active (or BEG/END provided), format only that range."
+    (interactive (when (use-region-p)
+                   (list (region-beginning) (region-end))))
+    (save-excursion
+      (save-restriction
+        (when (and beg end)
+          (narrow-to-region beg end))
+        (let* ((env-rx (concat "\\\\begin{\\("
+                               (regexp-opt my/latex-skip-environments)
+                               "\\)}"))
+               (lines (split-string (buffer-string) "\n"))
+               (result '())
+               (prose-acc '())
+               (skip-env nil)
+               (in-bracket-math nil)
+               (in-dollar-math nil)
+               (flush-prose
+                (lambda ()
+                  (when prose-acc
+                    (let* ((joined (mapconcat #'identity (nreverse prose-acc) " "))
+                           (collapsed (replace-regexp-in-string "[ \t]+" " " (string-trim joined))))
+                      (push (my/latex--split-sentences collapsed) result))
+                    (setq prose-acc nil)))))
+          (dolist (line lines)
+            (let ((trimmed (string-trim line)))
+              (cond
+               (skip-env
+                (push line result)
+                (when (string-match-p (concat "\\\\end{" (regexp-quote skip-env) "}") trimmed)
+                  (setq skip-env nil)))
+               (in-bracket-math
+                (push line result)
+                (when (string-match-p "\\\\\\]" trimmed)
+                  (setq in-bracket-math nil)))
+               (in-dollar-math
+                (push line result)
+                (when (string-match-p "\\$\\$" trimmed)
+                  (setq in-dollar-math nil)))
+               ((string-match env-rx trimmed)
+                (let ((env (match-string 1 trimmed)))
+                  (funcall flush-prose)
+                  (push line result)
+                  (unless (string-match-p (concat "\\\\end{" (regexp-quote env) "}") trimmed)
+                    (setq skip-env env))))
+               ((string-match-p "^\\\\\\[" trimmed)
+                (funcall flush-prose)
+                (push line result)
+                (unless (string-match-p "\\\\\\]" trimmed)
+                  (setq in-bracket-math t)))
+               ((string-match-p "^\\$\\$" trimmed)
+                (funcall flush-prose)
+                (push line result)
+                (unless (string-match-p "^\\$\\$.+\\$\\$" trimmed)
+                  (setq in-dollar-math t)))
+               ((my/latex--structural-line-p trimmed)
+                (funcall flush-prose)
+                (push line result))
+               ((my/latex--line-has-comment-p line)
+                (funcall flush-prose)
+                (push line result))
+               (t
+                (push trimmed prose-acc)))))
+          (funcall flush-prose)
+          (let ((new-text (mapconcat #'identity (nreverse result) "\n")))
+            (atomic-change-group
+              (delete-region (point-min) (point-max))
+              (insert new-text)))))))
+#+end_src
+
 ** Interactive LaTeX Productivity (Hydra)
 
 This transient menu gathers frequent RefTeX, citation insertion, document navigation, and diffing operations under a single, memorable keymap bound to ~C-c L~ in ~LaTeX-mode-map~.
@@ -2267,6 +2443,7 @@ This transient menu gathers frequent RefTeX, citation insertion, document naviga
     _p_: Parse All    _i_: Insert (Citar) _o_: Consult Outline
     _r_: Reset RefTeX _c_: RefTeX Cit.    _l_: Goto Label
     _q_: quit                             _d_: LaTeX Diff (VC)
+                                          _s_: Sentence-per-Line
     "
     ("p" reftex-parse-all)
     ("r" reftex-reset)
@@ -2275,6 +2452,7 @@ This transient menu gathers frequent RefTeX, citation insertion, document naviga
     ("o" consult-outline)
     ("l" reftex-goto-label)
     ("d" latexdiff-vc)
+    ("s" my/latex-one-sentence-per-line)
     ("q" nil))
 #+end_src
 
