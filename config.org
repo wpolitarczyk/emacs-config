@@ -2669,6 +2669,9 @@ Org mode turns plain text files into an intuitive, hierarchical information mana
     (setq org-highlight-latex-and-related '("latex" "script" "entities"))
 
     ;; Explicit active Agenda files (keeps someday.org and journal.org out of daily noise)
+    (when (file-directory-p my/org-gtd-directory)
+      (make-directory (expand-file-name "archive" my/org-gtd-directory) t))
+
     (defun my/org-refresh-agenda-files (&rest _args)
       "Populate `org-agenda-files' with existing active GTD and beorg sync files."
       (setq org-agenda-files
@@ -2745,6 +2748,8 @@ Custom ~org-agenda-custom-commands~ eliminate manual daily planning files by dyn
 - ~C-c a 2~ (*Isolated Reminders*): Pure list of things to remember (~:REM:~ + Apple Reminders + all-day events).
 - ~C-c a 3~ (*Isolated Timed Events*): Pure hourly schedule of time-blocked events.
 - ~C-c a 4~ (*Upcoming Deadlines — 14 Days*): Compact, chronologically sorted list of all open tasks with a ~DEADLINE~ within the next 14 days (ideal for morning triage).
+- ~C-c a i~ (*Inbox Overview*): Unified list of ~inbox.org~ items plus undated Apple Reminders (~reminders-beorg.org~, excluding shopping lists).
+- ~C-c o I~ (*Fast Inbox Processing*): Opens ~inbox.org~ directly on the first item with ~hydra-org-inbox-triage~ for single-key refiling, scheduling, archiving, and cleanup.
 - ~C-c a r~ (*Biweekly Review*): Inbox, ~WAITING~ items, active ~:PROJ:~ headings, and unscheduled ~NEXT~ actions.
 - ~C-c a q~ (*Quarterly / Semester Review*): Active ~:PROJ:~ list alongside ~someday.org~ for strategic pruning.
 - ~C-c o~ (*Org/GTD Hydra*): Single-keypress launcher for all views, arbitrary-date inspection, and quick captures.
@@ -2849,7 +2854,7 @@ Custom ~org-agenda-custom-commands~ eliminate manual daily planning files by dyn
                           (org-agenda-skip-function #'my/org-skip-unless-regular-task)
                           (org-agenda-sorting-strategy '(deadline-up priority-down category-keep))))
               (tags-todo "+INBOX"
-                         ((org-agenda-overriding-header "Inbox (do rozdzielenia w przeglądzie)")))))
+                         ((org-agenda-overriding-header "Inbox (C-c o I — szybkie czyszczenie)")))))
 
             ("w" "Przegląd tygodnia (najbliższe 7 dni)"
              ((agenda ""
@@ -2891,6 +2896,17 @@ Custom ~org-agenda-custom-commands~ eliminate manual daily planning files by dyn
                           (org-agenda-prefix-format "  %-12:c %(my/org-deadline-prefix)  ")
                           (org-agenda-skip-function #'my/org-skip-unless-regular-task)
                           (org-agenda-sorting-strategy '(deadline-up priority-down category-keep))))))
+
+            ("i" "Inbox (inbox.org + Apple Przypomnienia bez daty)"
+             ((tags-todo "+INBOX"
+                         ((org-agenda-overriding-header "Inbox (inbox.org) — C-c o I aby przetworzyć")))
+              (tags-todo "-Zakupy-Shopping"
+                         ((org-agenda-overriding-header "Apple Przypomnienia bez daty (reminders-beorg.org)")
+                          (org-agenda-files (when (file-exists-p my/org-reminders-file)
+                                              (list my/org-reminders-file)))
+                          (org-agenda-tags-todo-honor-ignore-options t)
+                          (org-agenda-todo-ignore-scheduled 'all)
+                          (org-agenda-todo-ignore-deadlines 'all)))))
 
             ("r" "Przegląd co 1–2 tygodnie"
              ((tags-todo "+INBOX"
@@ -2946,17 +2962,136 @@ Custom ~org-agenda-custom-commands~ eliminate manual daily planning files by dyn
     (interactive)
     (my/org-agenda-for-date "3"))
 
+  (defun my/org--refile-to-heading (file heading)
+    "Refile current Org entry directly under HEADING in FILE and save both buffers."
+    (let* ((target-file (expand-file-name file))
+           (pos (with-current-buffer (find-file-noselect target-file)
+                  (save-excursion
+                    (goto-char (point-min))
+                    (if (re-search-forward
+                         (format "^\\*+ +%s\\b" (regexp-quote heading)) nil t)
+                        (line-beginning-position)
+                      (error "Heading '%s' not found in %s" heading target-file))))))
+      (org-refile nil nil (list heading target-file nil pos))
+      (save-buffer)
+      (with-current-buffer (find-file-noselect target-file)
+        (save-buffer))))
+
+  (defun my/org-inbox--focus-heading ()
+    "Ensure point is on an Org heading in the current buffer, or report empty inbox."
+    (if (org-at-heading-p)
+        (beginning-of-line)
+      (goto-char (point-min))
+      (if (re-search-forward "^\\*+ " nil t)
+          (beginning-of-line)
+        (message "Inbox jest pusty!")
+        nil)))
+
+  (defun my/org-inbox-to-work ()
+    "Quickly refile current inbox item to work.org loose tasks."
+    (interactive)
+    (when (org-at-heading-p)
+      (my/org--refile-to-heading my/org-work-file "Luźne zadania i przypomnienia")
+      (my/org-inbox--focus-heading)))
+
+  (defun my/org-inbox-to-personal ()
+    "Quickly refile current inbox item to personal.org loose tasks."
+    (interactive)
+    (when (org-at-heading-p)
+      (my/org--refile-to-heading my/org-personal-file "Luźne zadania")
+      (my/org-inbox--focus-heading)))
+
+  (defun my/org-inbox-to-someday ()
+    "Quickly refile current inbox item to someday.org links and ideas."
+    (interactive)
+    (when (org-at-heading-p)
+      (my/org--refile-to-heading my/org-someday-file "Linki i inspiracje")
+      (my/org-inbox--focus-heading)))
+
+  (defun my/org-inbox-done-and-archive ()
+    "Mark current inbox item DONE and archive it immediately."
+    (interactive)
+    (when (org-at-heading-p)
+      (make-directory (expand-file-name "archive" my/org-gtd-directory) t)
+      (org-todo "DONE")
+      (org-archive-subtree)
+      (save-buffer)
+      (my/org-inbox--focus-heading)))
+
+  (defun my/org-inbox-cancel-and-archive ()
+    "Mark current inbox item CANCELLED and archive it immediately."
+    (interactive)
+    (when (org-at-heading-p)
+      (make-directory (expand-file-name "archive" my/org-gtd-directory) t)
+      (org-todo "CANCELLED")
+      (org-archive-subtree)
+      (save-buffer)
+      (my/org-inbox--focus-heading)))
+
+  (defun my/org-inbox-archive-closed ()
+    "Archive all DONE and CANCELLED entries in `my/org-inbox-file'."
+    (interactive)
+    (make-directory (expand-file-name "archive" my/org-gtd-directory) t)
+    (let ((count 0))
+      (with-current-buffer (find-file-noselect my/org-inbox-file)
+        (save-excursion
+          (goto-char (point-max))
+          (while (re-search-backward "^\\*+ +\\(?:DONE\\|CANCELLED\\)\\b" nil t)
+            (org-archive-subtree)
+            (setq count (1+ count))))
+        (save-buffer))
+      (message "Zarchiwizowano %d zamkniętych pozycji z inbox.org." count)))
+
+  (defhydra hydra-org-inbox-triage (:color red :hint nil)
+    "
+    ^Czyszczenie Inboxa (Triage)^
+    ^Przenieś (Refile)^           ^Dopisz metadane^      ^Zamknij / Nawigacja^
+    ^-----------------^-----------^---------------^------^-------------------^
+    _r_: Refile (wybierz cel)     _s_: Schedule (data)   _D_: DONE + archiwum
+    _W_: → work.org (luźne)       _d_: Deadline (termin) _x_: CANCELLED + archiwum
+    _P_: → personal.org (luźne)   _t_: Status TODO/NEXT  _A_: Archiwizuj zamknięte
+    _M_: → someday.org (linki)    _g_: Tagi (:REM:/:PROJ:) _j_/_k_: Następny / poprzedni
+    ^ ^                           _,_: Priorytet [#A/#B] _q_: Zapisz i wyjdź
+    "
+    ("r" (progn (org-refile) (save-buffer) (my/org-inbox--focus-heading)))
+    ("W" my/org-inbox-to-work)
+    ("P" my/org-inbox-to-personal)
+    ("M" my/org-inbox-to-someday)
+    ("s" org-schedule)
+    ("d" org-deadline)
+    ("t" org-todo)
+    ("g" org-set-tags-command)
+    ("," org-priority)
+    ("D" my/org-inbox-done-and-archive)
+    ("x" my/org-inbox-cancel-and-archive)
+    ("A" my/org-inbox-archive-closed)
+    ("j" outline-next-visible-heading)
+    ("k" outline-previous-visible-heading)
+    ("q" (save-buffer) "Quit" :color blue))
+
+  (defun my/org-process-inbox ()
+    "Open `my/org-inbox-file' on the first entry and launch the triage Hydra."
+    (interactive)
+    (find-file my/org-inbox-file)
+    (org-show-all)
+    (goto-char (point-min))
+    (if (re-search-forward "^\\*+ " nil t)
+        (progn
+          (beginning-of-line)
+          (hydra-org-inbox-triage/body))
+      (message "Inbox jest pusty!")))
+
   (defhydra hydra-org-gtd (:color blue :hint nil)
     "
-    ^Przeglądy^                    ^Wyizolowane listy^            ^Przechwytywanie (Capture)^
-    ^---------^--------------------^------------------^-----------^-------------------------^
-    _d_: Przegląd dnia (dziś)      _1_: Zadania (dziś)            _i_: Inbox (szybki zrzut)
-    _D_: Przegląd (wybrana data)   _!_: Zadania (wybrana data)    _g_: Poranna wdzięczność
-    _w_: Przegląd tygodnia (7d)    _2_: Pamiętać (dziś)           _r_: Pamiętać danego dnia
-    _R_: Przegląd 1–2 tygodnie     _@_: Pamiętać (wybrana data)   _s_: Someday / link / książka
-    _Q_: Przegląd kwartalny        _3_: Wydarzenia (dziś)         _j_: Luźny wpis w dzienniku
-    _c_: Kalendarz graficzny       _#_: Wydarzenia (wybrana data) _f_: Otwórz inbox.org
-    ^ ^                            _4_: Terminy (14 dni)          ^ ^
+    ^Przeglądy^                    ^Wyizolowane listy^            ^Przechwytywanie & Inbox^
+    ^---------^--------------------^------------------^-----------^-----------------------^
+    _d_: Przegląd dnia (dziś)      _1_: Zadania (dziś)            _i_: Capture → Inbox
+    _D_: Przegląd (wybrana data)   _!_: Zadania (wybrana data)    _I_: Czyść Inbox (Triage)
+    _w_: Przegląd tygodnia (7d)    _2_: Pamiętać (dziś)           _g_: Poranna wdzięczność
+    _R_: Przegląd 1–2 tygodnie     _@_: Pamiętać (wybrana data)   _r_: Pamiętać danego dnia
+    _Q_: Przegląd kwartalny        _3_: Wydarzenia (dziś)         _s_: Someday / link / książka
+    _c_: Kalendarz graficzny       _#_: Wydarzenia (wybrana data) _j_: Luźny wpis w dzienniku
+    _v_: Widok Inbox (Agenda)      _4_: Terminy (14 dni)          _f_: Otwórz inbox.org
     "
     ("d" (org-agenda nil "d"))
     ("D" my/org-day-overview)
@@ -2964,6 +3099,7 @@ Custom ~org-agenda-custom-commands~ eliminate manual daily planning files by dyn
     ("R" (org-agenda nil "r"))
     ("Q" (org-agenda nil "q"))
     ("c" cfw:open-org-calendar)
+    ("v" (org-agenda nil "i"))
     ("1" (org-agenda nil "1"))
     ("!" my/org-day-tasks)
     ("2" (org-agenda nil "2"))
@@ -2972,6 +3108,7 @@ Custom ~org-agenda-custom-commands~ eliminate manual daily planning files by dyn
     ("#" my/org-day-events)
     ("4" (org-agenda nil "4"))
     ("i" (org-capture nil "i"))
+    ("I" my/org-process-inbox)
     ("g" (org-capture nil "g"))
     ("r" (org-capture nil "r"))
     ("s" (org-capture nil "s"))
