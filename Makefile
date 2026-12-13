@@ -90,15 +90,18 @@ import-snippets:
 install: $(GEN_EL) $(KEYBINDINGS_ORG)
 	@echo "Installing configuration to $(TARGET_DIR)..."
 	mkdir -p $(TARGET_DIR)
-	cp -f $(INIT_EL) $(TARGET_DIR)/$(INIT_EL)
-	cp -f $(SRC_ORG) $(TARGET_DIR)/$(SRC_ORG)
-	cp -f $(GEN_EL) $(TARGET_DIR)/$(GEN_EL)
-	cp -f $(KEYBINDINGS_ORG) $(TARGET_DIR)/$(KEYBINDINGS_ORG)
-	@if [ -f private.el ] && [ ! -f $(TARGET_DIR)/private.el ]; then \
+	@for f in $(INIT_EL) $(SRC_ORG) $(GEN_EL) $(KEYBINDINGS_ORG); do \
+		if [ -L $(TARGET_DIR)/$$f ]; then rm -f $(TARGET_DIR)/$$f; fi; \
+		cp -f $$f $(TARGET_DIR)/$$f; \
+	done
+	@if [ -f private.el ] && { [ ! -e $(TARGET_DIR)/private.el ] || [ -L $(TARGET_DIR)/private.el ]; }; then \
+		rm -f $(TARGET_DIR)/private.el; \
 		cp -f private.el $(TARGET_DIR)/private.el; \
 		echo "Installed private.el to $(TARGET_DIR)/private.el"; \
 	fi
-	@if [ -d $(TARGET_DIR)/$(SNIPPETS_DIR) ] && [ ! -L $(TARGET_DIR)/$(SNIPPETS_DIR) ]; then \
+	@if [ -L $(TARGET_DIR)/$(SNIPPETS_DIR) ]; then \
+		rm -f $(TARGET_DIR)/$(SNIPPETS_DIR); \
+	elif [ -d $(TARGET_DIR)/$(SNIPPETS_DIR) ]; then \
 		if ! diff -r -q $(CURDIR)/$(SNIPPETS_DIR) $(TARGET_DIR)/$(SNIPPETS_DIR) >/dev/null 2>&1; then \
 			BACKUP_DIR="$(TARGET_DIR)/.snippets.backup.$$(date +%Y%m%d_%H%M%S)"; \
 			echo "Notice: Local snippets in $(TARGET_DIR)/$(SNIPPETS_DIR) differ from repository."; \
@@ -110,6 +113,9 @@ install: $(GEN_EL) $(KEYBINDINGS_ORG)
 	fi
 	mkdir -p $(TARGET_DIR)/$(SNIPPETS_DIR)
 	cp -R $(SNIPPETS_DIR)/ $(TARGET_DIR)/$(SNIPPETS_DIR)/
+	@if [ -L $(TARGET_DIR)/$(SCRIPTS_DIR) ]; then \
+		rm -f $(TARGET_DIR)/$(SCRIPTS_DIR); \
+	fi
 	mkdir -p $(TARGET_DIR)/$(SCRIPTS_DIR)
 	cp -R $(SCRIPTS_DIR)/ $(TARGET_DIR)/$(SCRIPTS_DIR)/
 	@echo "Installation complete."
