@@ -118,6 +118,7 @@ Task capture, agenda scheduling, time tracking, and link generation.
 | ~<f6>~        | ~my/copy-idlink-to-clipboard~      | Global   | Generate & copy permanent UUID ~[[id:...][Title]]~ link to headline  |
 | ~<f7>~        | ~org-cliplink~                     | Global   | Paste clipboard web URL formatted with fetched ~[[url][Page Title]]~ |
 | ~C-c A~       | ~cfw:open-org-calendar~            | Global   | Open full calendar grid view synchronized with Org agenda            |
+| ~C-c o~       | ~hydra-org-gtd/body~               | Global   | *Org/GTD Hub*: Daily/weekly views, isolated lists & quick capture    |
 
 * LaTeX & Academic Research
 
@@ -204,3 +205,4 @@ Hydras group related multi-step commands into interactive transient menus. Once 
 | ~C-c d~   | ~hydra-describe~    | Help: bindings (~b~), function (~f~), variable (~v~), mode (~m~), key (~k~)                         |
 | ~C-c H~   | ~hydra-apropos~     | Deep query: commands (~c~), variables (~v~), documentation (~d~), library (~l~)                     |
 | ~<f3>~    | ~hydra-macro~       | Keyboard macros: record (~j~), end (~l~), call (~e~), counter (~n~), ring (~i~/~k~)                 |
+| ~C-c o~   | ~hydra-org-gtd~     | Org/GTD: daily/weekly (~d~/~w~), isolated lists (~1~/~2~/~3~), reviews (~R~/~Q~), capture (~i~/~g~) |

@@ -2599,20 +2599,20 @@ Org mode turns plain text files into an intuitive, hierarchical information mana
 - ~org-indent-mode~: Applies clean, virtual indentation according to headline hierarchy level, concealing the leading asterisks for a clean document presentation.
 
 *** State Logging, Drawers & Folding
-- ~org-directory "~/Dropbox/org"~: Central directory for all personal and academic notes.
-- ~org-log-into-drawer t~ and ~org-clock-into-drawer "LOGBOOK"~: Automatically channels state change notes and clocking timestamps into collapsed ~:LOGBOOK:~ drawers, keeping the main note body clean and readable.
-- ~org-log-done 'time~: Automatically inserts a closed timestamp (~CLOSED: [timestamp]~) whenever a TODO item transitions to a DONE state.
-- ~org-startup-folded 'fold~: Opens Org files in an overview state with only top-level headings visible.
-- ~org-catch-invisible-edits 'smart~: Prevents accidental editing or deletion of folded/invisible text.
+- ~org-directory~: Automatically resolves Dropbox's macOS CloudStorage path (~~/Library/CloudStorage/Dropbox/org~) with a fallback to ~~/Dropbox/org~.
+- ~my/org-gtd-directory~: Points to ~gtd/~ inside ~org-directory~ so the active system stays isolated from historical archives in ~agenda/~ and ~old/~.
+- ~org-todo-keywords~: Minimal low-friction workflow (~TODO~, ~NEXT~, ~WAITING~ | ~DONE~, ~CANCELLED~) with no mandatory transition notes (~@~).
+- ~org-log-done 'time~ with ~org-log-reschedule nil~ and ~org-log-redeadline nil~: Records completion timestamps cleanly without creating logbook clutter when tasks are rescheduled.
+- ~org-startup-folded 'fold~ and ~org-catch-invisible-edits 'smart~: Keeps files tidy on open and prevents accidental edits inside collapsed trees.
 
 *** Academic Math & Entity Highlighting
 - ~org-highlight-latex-and-related '("latex" "script" "entities")~: Provides real-time syntax highlighting for inline/display LaTeX math formulas (~$...$~, ~\[...\]~), super/subscripts (~x^2~, ~a_i~), and LaTeX entities (~\alpha~, ~\to~).
 
-*** Dynamic Agenda & Refiling Logic
-- ~org-agenda-files~: Automatically scans the entire ~agenda/~ directory recursively for all ~.org~ files when the directory exists on disk.
-- ~org-default-notes-file~: Directs new captures to ~~/Dropbox/org/agenda/Inbox.org~.
-- Refiling targets (~org-refile-targets~): Allows refiling entries up to 5 levels deep across all active agenda files with full outline path completion (~org-refile-use-outline-path 'file~).
-- Task Dependencies (~org-enforce-todo-dependencies t~): Prevents marking a parent or sequential task as DONE until all dependent child tasks are completed, visually dimming blocked tasks in agenda views.
+*** Dynamic Agenda, Refiling & Capture
+- ~org-agenda-files~: Explicitly tracks only the active GTD files (~inbox.org~, ~work.org~, ~personal.org~) plus beorg's read-only exports (~calendar-beorg.org~ and ~reminders-beorg.org~), refreshed automatically before opening Agenda so newly synced files are discovered without restarting Emacs. Reference files (~someday.org~, ~journal.org~) stay out of the daily Agenda for speed and focus.
+- ~org-default-notes-file~: Directs quick captures to ~inbox.org~.
+- ~org-refile-targets~: Scoped exclusively to ~work.org~ (level 3), ~personal.org~ (level 3), and ~someday.org~ (level 2), excluding read-only calendar and journal buffers.
+- ~org-capture-templates~: Ultra-light templates for 1-line Inbox capture (~i~), date-bound reminders (~r~), morning gratitude (~g~), Someday/reading links (~s~), biweekly/quarterly review notes (~w~/~q~), and freeform journal entries (~j~).
 
 #+begin_src emacs-lisp
   (use-package org
@@ -2624,40 +2624,363 @@ Org mode turns plain text files into an intuitive, hierarchical information mana
     :hook ((org-mode . visual-line-mode)
            (org-mode . org-indent-mode))
     :config
-    ;; Path setup - Adjusted for your cloud-synced Dropbox directory
-    (setq org-directory "~/Dropbox/org")
-    (setq org-agenda-directory (concat org-directory "/agenda"))
+    (require 'cl-lib)
 
-    ;; Appearance and Behavior
+    ;; Path setup - Prefer macOS Dropbox CloudStorage path with ~/Dropbox/org fallback
+    (setq org-directory
+          (or (cl-find-if #'file-directory-p
+                          '("~/Library/CloudStorage/Dropbox/org"
+                            "~/Dropbox/org"))
+              "~/Dropbox/org"))
+
+    (defvar my/org-gtd-directory (expand-file-name "gtd" org-directory)
+      "Directory holding active low-friction GTD and beorg files.")
+    (defvar my/org-inbox-file    (expand-file-name "inbox.org" my/org-gtd-directory))
+    (defvar my/org-work-file     (expand-file-name "work.org" my/org-gtd-directory))
+    (defvar my/org-personal-file (expand-file-name "personal.org" my/org-gtd-directory))
+    (defvar my/org-someday-file  (expand-file-name "someday.org" my/org-gtd-directory))
+    (defvar my/org-journal-file  (expand-file-name "journal.org" my/org-gtd-directory))
+    (defvar my/org-calendar-file  (expand-file-name "calendar-beorg.org" my/org-gtd-directory))
+    (defvar my/org-reminders-file (expand-file-name "reminders-beorg.org" my/org-gtd-directory))
+
+    ;; Minimal low-friction TODO states and tags (no forced @ notes)
+    (setq org-todo-keywords
+          '((sequence "TODO(t)" "NEXT(n)" "WAITING(w)" "|" "DONE(d)" "CANCELLED(c)")))
+
+    (setq org-tag-alist
+          '(("PROJ"  . ?p)
+            ("REM"   . ?r)
+            ("QUICK" . ?q))
+          org-tags-exclude-from-inheritance '("PROJ" "REM"))
+
+    ;; Appearance and low-friction logging behavior
     (setq org-M-RET-may-split-line '((default . nil))
           org-log-into-drawer t
           org-clock-into-drawer "LOGBOOK"
           org-log-done 'time
+          org-log-reschedule nil
+          org-log-redeadline nil
           org-startup-folded 'fold
           org-catch-invisible-edits 'smart
-          org-hide-emphasis-markers t)
+          org-hide-emphasis-markers t
+          org-deadline-warning-days 14)
 
     ;; Academic/Math focus: highlight LaTeX math, scripts, and entities
     (setq org-highlight-latex-and-related '("latex" "script" "entities"))
 
-    ;; Agenda setup: Automatically discover all .org files in the agenda directory
-    (when (file-directory-p org-agenda-directory)
-      (setq org-agenda-files (directory-files-recursively org-agenda-directory "\\.org$")))
-    (setq org-default-notes-file (concat org-agenda-directory "/Inbox.org"))
+    ;; Explicit active Agenda files (keeps someday.org and journal.org out of daily noise)
+    (defun my/org-refresh-agenda-files (&rest _args)
+      "Populate `org-agenda-files' with existing active GTD and beorg sync files."
+      (setq org-agenda-files
+            (cl-remove-if-not #'file-exists-p
+                              (list my/org-inbox-file
+                                    my/org-work-file
+                                    my/org-personal-file
+                                    my/org-calendar-file
+                                    my/org-reminders-file))))
 
-    ;; Refiling logic across all agenda files
+    (my/org-refresh-agenda-files)
+    (advice-add 'org-agenda :before #'my/org-refresh-agenda-files)
+
+    (setq org-default-notes-file my/org-inbox-file)
+
+    ;; Focused refiling targets (never refile into read-only calendar or journal)
     (setq org-refile-use-outline-path 'file
           org-outline-path-complete-in-steps nil
-          org-refile-targets '((org-agenda-files :maxlevel . 5))
-          org-refile-allow-creating-parent-nodes t)
+          org-refile-allow-creating-parent-nodes 'confirm
+          org-refile-targets
+          `((,my/org-work-file     :maxlevel . 3)
+            (,my/org-personal-file :maxlevel . 3)
+            (,my/org-someday-file  :maxlevel . 2)))
 
-    ;; Task Dependencies
-    (setq org-enforce-todo-dependencies t
-          org-track-ordered-property-with-tag t
-          org-agenda-dim-blocked-tasks t)
+    ;; Keep task closing lightweight (no rigid blocking on subtasks)
+    (setq org-enforce-todo-dependencies nil
+          org-agenda-dim-blocked-tasks nil
+          org-agenda-skip-scheduled-if-done t
+          org-agenda-skip-deadline-if-done t
+          org-agenda-start-on-weekday nil)
+
+    ;; Quick Capture templates (1-line Inbox, reminders, gratitude, reviews)
+    (setq org-capture-templates
+          `(("i" "Inbox (szybki zrzut)" entry
+             (file ,my/org-inbox-file)
+             "* TODO %?\n"
+             :empty-lines 0)
+            ("r" "Pamiętać danego dnia (:REM:)" entry
+             (file+headline ,my/org-personal-file "Przypomnienia cykliczne")
+             "* TODO %? :REM:\nSCHEDULED: %^t\n"
+             :empty-lines 0)
+            ("g" "Poranna wdzięczność" entry
+             (file+olp+datetree ,my/org-journal-file)
+             "* Poranna wdzięczność\nZa co jestem dzisiaj wdzięczny:\n- %?\n- \n- \n"
+             :empty-lines 1)
+            ("s" "Someday / link / książka" entry
+             (file+headline ,my/org-someday-file "Linki i inspiracje")
+             "* %?\n:PROPERTIES:\n:ADDED: %U\n:END:\n"
+             :empty-lines 0)
+            ("w" "Notatka z przeglądu tygodniowego" entry
+             (file+olp+datetree ,my/org-journal-file)
+             "* Przegląd tygodniowy :REVIEW:\n- Co poszło dobrze:\n  %?\n- Co warto uprościć / poprawić:\n  \n- 2–3 priorytety na najbliższy tydzień:\n  \n"
+             :empty-lines 1)
+            ("q" "Przegląd kwartalny / semestralny" entry
+             (file+olp+datetree ,my/org-journal-file)
+             "* Przegląd kwartalny / semestralny :REVIEW:\n- Badania i nauka:\n  %?\n- Dydaktyka i praca:\n  \n- Rodzina i zdrowie:\n  \n- Projekty do zamrożenia (→ someday.org):\n  \n- 1–3 główne intencje na kolejne miesiące:\n  \n"
+             :empty-lines 1)
+            ("j" "Luźny wpis w dzienniku" entry
+             (file+olp+datetree ,my/org-journal-file)
+             "* %^{Tytuł}\n%?\n"
+             :empty-lines 1)))
 
     ;; Persist clocking history across Emacs sessions
     (org-clock-persistence-insinuate))
+#+end_src
+
+** Daily, Weekly & Isolated Agenda Views
+
+Custom ~org-agenda-custom-commands~ eliminate manual daily planning files by dynamically generating separated views from the same source files:
+
+- ~C-c a d~ (*Daily Overview*): Five separated sections for today — timed events on an hourly grid, things to remember (~:REM:~ + Apple Reminders + all-day calendar items), isolated tasks focused for today, upcoming 14-day deadlines radar, and Inbox items.
+- ~C-c a w~ (*Weekly Overview*): 7-day rolling schedule showing calendar events, deadlines, and scheduled tasks.
+- ~C-c a 1~ (*Isolated Tasks*): Pure task list for today (or jump to any date with ~j~ / invoke ~my/org-day-tasks~), excluding calendar events and reminders.
+- ~C-c a 2~ (*Isolated Reminders*): Pure list of things to remember (~:REM:~ + Apple Reminders + all-day events).
+- ~C-c a 3~ (*Isolated Timed Events*): Pure hourly schedule of time-blocked events.
+- ~C-c a 4~ (*Upcoming Deadlines — 14 Days*): Compact, chronologically sorted list of all open tasks with a ~DEADLINE~ within the next 14 days (ideal for morning triage).
+- ~C-c a r~ (*Biweekly Review*): Inbox, ~WAITING~ items, active ~:PROJ:~ headings, and unscheduled ~NEXT~ actions.
+- ~C-c a q~ (*Quarterly / Semester Review*): Active ~:PROJ:~ list alongside ~someday.org~ for strategic pruning.
+- ~C-c o~ (*Org/GTD Hydra*): Single-keypress launcher for all views, arbitrary-date inspection, and quick captures.
+
+#+begin_src emacs-lisp
+  (with-eval-after-load 'org-agenda
+    (defun my/org--entry-end ()
+      "Return position at the end of the current Org entry, excluding subheadings."
+      (org-entry-end-position))
+
+    (defun my/org--entry-has-timed-timestamp-p ()
+      "Return non-nil if current entry has an active timestamp with a time-of-day."
+      (save-excursion
+        (org-back-to-heading t)
+        (let ((end (org-entry-end-position))
+              (found nil))
+          (while (and (not found)
+                      (re-search-forward
+                       "<[0-9]\\{4\\}-[0-9]\\{2\\}-[0-9]\\{2\\}[^>]*[0-9]\\{1,2\\}:[0-9]\\{2\\}[^>]*>"
+                       end t))
+            (save-excursion
+              (beginning-of-line)
+              (unless (looking-at-p "^[ \t]*\\(?:SCHEDULED\\|DEADLINE\\|CLOSED\\):")
+                (setq found t))))
+          found)))
+
+    (defun my/org--in-reminders-file-p ()
+      "Return non-nil if the current buffer visits `my/org-reminders-file'."
+      (and buffer-file-name
+           (string= (file-name-nondirectory buffer-file-name)
+                    (file-name-nondirectory my/org-reminders-file))))
+
+    (defun my/org-skip-unless-timed-event ()
+      "Skip entries that do not contain an active timed timestamp."
+      (unless (my/org--entry-has-timed-timestamp-p)
+        (my/org--entry-end)))
+
+    (defun my/org-skip-unless-reminder ()
+      "Keep only active :REM: entries, synced Apple Reminders, or all-day calendar events."
+      (let* ((tags (org-get-tags))
+             (todo (org-get-todo-state))
+             (not-done (not (member todo org-done-keywords)))
+             (is-rem (and not-done
+                          (or (member "REM" tags)
+                              (my/org--in-reminders-file-p))))
+             (is-allday-event (and (null todo)
+                                   (not (my/org--in-reminders-file-p))
+                                   (not (my/org--entry-has-timed-timestamp-p)))))
+        (unless (or is-rem is-allday-event)
+          (my/org--entry-end))))
+
+    (defun my/org-skip-unless-regular-task ()
+      "Keep only open TODO/NEXT/WAITING tasks that are neither :REM: nor Apple Reminders."
+      (let ((tags (org-get-tags))
+            (todo (org-get-todo-state)))
+        (unless (and todo
+                     (not (member todo org-done-keywords))
+                     (not (member "REM" tags))
+                     (not (my/org--in-reminders-file-p)))
+          (my/org--entry-end))))
+
+    (defun my/org-deadline-prefix ()
+      "Format the current entry's DEADLINE date and relative day count for Agenda."
+      (let ((dl (org-entry-get nil "DEADLINE")))
+        (if (not dl)
+            ""
+          (let* ((dl-day (org-time-string-to-absolute dl))
+                 (diff (- dl-day (org-today)))
+                 (date-str (format-time-string "%Y-%m-%d" (org-time-string-to-time dl)))
+                 (rel (cond
+                       ((< diff 0) (format "%2d d po!" (- diff)))
+                       ((= diff 0) "DZIŚ!   ")
+                       (t          (format "za %2d d " diff)))))
+            (format "%s (%s)" date-str rel)))))
+
+    (setq org-agenda-custom-commands
+          `(("d" "Przegląd dnia (Wydarzenia / Pamiętać / Zadania / Terminy 14d / Inbox)"
+             ((agenda ""
+                      ((org-agenda-overriding-header "Wydarzenia (godziny i czas trwania)")
+                       (org-agenda-span 'day)
+                       (org-agenda-entry-types '(:timestamp :sexp))
+                       (org-agenda-use-time-grid t)
+                       (org-agenda-skip-function #'my/org-skip-unless-timed-event)))
+              (agenda ""
+                      ((org-agenda-overriding-header "Pamiętać dziś (:REM:, Apple Przypomnienia i całodniowe)")
+                       (org-agenda-span 'day)
+                       (org-agenda-entry-types '(:scheduled :deadline :timestamp :sexp))
+                       (org-deadline-warning-days 0)
+                       (org-agenda-use-time-grid nil)
+                       (org-agenda-skip-function #'my/org-skip-unless-reminder)))
+              (agenda ""
+                      ((org-agenda-overriding-header "Zadania na dziś (wybrane na dziś + termin dziś)")
+                       (org-agenda-span 'day)
+                       (org-agenda-entry-types '(:scheduled :deadline))
+                       (org-deadline-warning-days 0)
+                       (org-agenda-use-time-grid nil)
+                       (org-agenda-skip-function #'my/org-skip-unless-regular-task)
+                       (org-agenda-sorting-strategy '(priority-down effort-up category-keep))))
+              (tags-todo "+DEADLINE<=\"<+14d>\"-REM"
+                         ((org-agenda-overriding-header "Zbliżające się terminy (najbliższe 14 dni — C-c C-s aby wybrać na dziś)")
+                          (org-agenda-prefix-format "  %-12:c %(my/org-deadline-prefix)  ")
+                          (org-agenda-skip-function #'my/org-skip-unless-regular-task)
+                          (org-agenda-sorting-strategy '(deadline-up priority-down category-keep))))
+              (tags-todo "+INBOX"
+                         ((org-agenda-overriding-header "Inbox (do rozdzielenia w przeglądzie)")))))
+
+            ("w" "Przegląd tygodnia (najbliższe 7 dni)"
+             ((agenda ""
+                      ((org-agenda-overriding-header "Tydzień: kalendarz, terminy i zadania")
+                       (org-agenda-span 7)
+                       (org-agenda-start-on-weekday nil)
+                       (org-agenda-use-time-grid t)))))
+
+            ("1" "Wyizolowana lista zadań (dziś — w buforze naciśnij 'j' dla innej daty)"
+             ((agenda ""
+                      ((org-agenda-overriding-header "Wyizolowana lista zadań")
+                       (org-agenda-span 'day)
+                       (org-agenda-entry-types '(:scheduled :deadline))
+                       (org-deadline-warning-days 0)
+                       (org-agenda-use-time-grid nil)
+                       (org-agenda-skip-function #'my/org-skip-unless-regular-task)
+                       (org-agenda-sorting-strategy '(priority-down effort-up category-keep))))))
+
+            ("2" "Wyizolowana lista: Pamiętać tego dnia (:REM:, Apple Przypomnienia i całodniowe)"
+             ((agenda ""
+                      ((org-agenda-overriding-header "Rzeczy, o których trzeba pamiętać")
+                       (org-agenda-span 'day)
+                       (org-agenda-entry-types '(:scheduled :deadline :timestamp :sexp))
+                       (org-deadline-warning-days 0)
+                       (org-agenda-use-time-grid nil)
+                       (org-agenda-skip-function #'my/org-skip-unless-reminder)))))
+
+            ("3" "Wyizolowana lista wydarzeń z godziną i czasem trwania"
+             ((agenda ""
+                      ((org-agenda-overriding-header "Wydarzenia z ustaloną godziną")
+                       (org-agenda-span 'day)
+                       (org-agenda-entry-types '(:timestamp :sexp))
+                       (org-agenda-use-time-grid t)
+                       (org-agenda-skip-function #'my/org-skip-unless-timed-event)))))
+
+            ("4" "Zbliżające się terminy (DEADLINE w ciągu 14 dni)"
+             ((tags-todo "+DEADLINE<=\"<+14d>\"-REM"
+                         ((org-agenda-overriding-header "Zadania z terminem w ciągu najbliższych 14 dni")
+                          (org-agenda-prefix-format "  %-12:c %(my/org-deadline-prefix)  ")
+                          (org-agenda-skip-function #'my/org-skip-unless-regular-task)
+                          (org-agenda-sorting-strategy '(deadline-up priority-down category-keep))))))
+
+            ("r" "Przegląd co 1–2 tygodnie"
+             ((tags-todo "+INBOX"
+                         ((org-agenda-overriding-header "1a. Inbox (inbox.org) do opróżnienia")))
+              (tags-todo "-Zakupy-Shopping"
+                         ((org-agenda-overriding-header "1b. Apple Przypomnienia bez daty (reminders-beorg.org)")
+                          (org-agenda-files (when (file-exists-p my/org-reminders-file)
+                                              (list my/org-reminders-file)))
+                          (org-agenda-tags-todo-honor-ignore-options t)
+                          (org-agenda-todo-ignore-scheduled 'all)
+                          (org-agenda-todo-ignore-deadlines 'all)))
+              (todo "WAITING"
+                    ((org-agenda-overriding-header "2. Oczekujące (WAITING)")))
+              (tags "+PROJ"
+                    ((org-agenda-overriding-header "3. Aktywne projekty (:PROJ:)")))
+              (todo "NEXT"
+                    ((org-agenda-overriding-header "4. Najbliższe kroki (NEXT) bez daty")
+                     (org-agenda-todo-ignore-scheduled 'all)))))
+
+            ("q" "Przegląd kwartalny / semestralny (Projekty + Someday)"
+             ((tags "+PROJ"
+                    ((org-agenda-overriding-header "Aktywne projekty (:PROJ:) — co zamrozić?")))
+              (tags "LEVEL<=2"
+                    ((org-agenda-overriding-header "Someday / Maybe i lista do przeczytania")
+                     (org-agenda-files (list my/org-someday-file)))))))))
+
+  (defvar org-agenda-start-day)
+
+  (defun my/org-agenda-for-date (key &optional date)
+    "Open custom Org Agenda view KEY for DATE (prompts via `org-read-date')."
+    (require 'org-agenda)
+    (let* ((target-date (or date (org-read-date nil nil nil "Data widoku: ")))
+           (org-agenda-start-day target-date))
+      (org-agenda nil key)))
+
+  (defun my/org-day-overview ()
+    "Open the 4-section daily overview for any chosen date."
+    (interactive)
+    (my/org-agenda-for-date "d"))
+
+  (defun my/org-day-tasks ()
+    "Open an isolated task list for any chosen date."
+    (interactive)
+    (my/org-agenda-for-date "1"))
+
+  (defun my/org-day-reminders ()
+    "Open an isolated 'things to remember' list for any chosen date."
+    (interactive)
+    (my/org-agenda-for-date "2"))
+
+  (defun my/org-day-events ()
+    "Open an isolated timed events list for any chosen date."
+    (interactive)
+    (my/org-agenda-for-date "3"))
+
+  (defhydra hydra-org-gtd (:color blue :hint nil)
+    "
+    ^Przeglądy^                    ^Wyizolowane listy^            ^Przechwytywanie (Capture)^
+    ^---------^--------------------^------------------^-----------^-------------------------^
+    _d_: Przegląd dnia (dziś)      _1_: Zadania (dziś)            _i_: Inbox (szybki zrzut)
+    _D_: Przegląd (wybrana data)   _!_: Zadania (wybrana data)    _g_: Poranna wdzięczność
+    _w_: Przegląd tygodnia (7d)    _2_: Pamiętać (dziś)           _r_: Pamiętać danego dnia
+    _R_: Przegląd 1–2 tygodnie     _@_: Pamiętać (wybrana data)   _s_: Someday / link / książka
+    _Q_: Przegląd kwartalny        _3_: Wydarzenia (dziś)         _j_: Luźny wpis w dzienniku
+    _c_: Kalendarz graficzny       _#_: Wydarzenia (wybrana data) _f_: Otwórz inbox.org
+    ^ ^                            _4_: Terminy (14 dni)          ^ ^
+    "
+    ("d" (org-agenda nil "d"))
+    ("D" my/org-day-overview)
+    ("w" (org-agenda nil "w"))
+    ("R" (org-agenda nil "r"))
+    ("Q" (org-agenda nil "q"))
+    ("c" cfw:open-org-calendar)
+    ("1" (org-agenda nil "1"))
+    ("!" my/org-day-tasks)
+    ("2" (org-agenda nil "2"))
+    ("@" my/org-day-reminders)
+    ("3" (org-agenda nil "3"))
+    ("#" my/org-day-events)
+    ("4" (org-agenda nil "4"))
+    ("i" (org-capture nil "i"))
+    ("g" (org-capture nil "g"))
+    ("r" (org-capture nil "r"))
+    ("s" (org-capture nil "s"))
+    ("j" (org-capture nil "j"))
+    ("f" (find-file my/org-inbox-file))
+    ("q" nil "Quit"))
+
+  ;; @key Org Mode & GTD Task Management | *Org/GTD Hub*: Daily/weekly views, isolated lists & quick capture
+  (global-set-key (kbd "C-c o") #'hydra-org-gtd/body)
 #+end_src
 
 ** Modern UI Enhancements
