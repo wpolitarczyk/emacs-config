@@ -1,0 +1,42 @@
+{
+  "inbox_file": "~/Library/CloudStorage/Dropbox/org/gtd/inbox.org",
+  "preview_lines": 5,
+  "accounts": [
+    {
+      "name": "gmail",
+      "enabled": true,
+      "imap_host": "imap.gmail.com",
+      "imap_port": 993,
+      "username": "twoj.adres@gmail.com",
+      "keychain_service": "mail2org-gmail",
+      "folder": "To-Org",
+      "after_action": "remove_from_folder",
+      "gmail_account_index": 0,
+      "tags": ["MAIL"]
+    },
+    {
+      "name": "uw",
+      "enabled": true,
+      "imap_host": "imap.gmail.com",
+      "imap_port": 993,
+      "username": "imie.nazwisko@uw.edu.pl",
+      "keychain_service": "mail2org-uw",
+      "folder": "To-Org",
+      "after_action": "remove_from_folder",
+      "gmail_account_index": 1,
+      "tags": ["MAIL", "WORK"]
+    },
+    {
+      "name": "mimuw",
+      "enabled": false,
+      "imap_host": "mail.mimuw.edu.pl",
+      "imap_port": 993,
+      "username": "login",
+      "keychain_service": "mail2org-mimuw",
+      "folder": "To-Org",
+      "after_action": "move_to_archive",
+      "archive_folder": "Archive",
+      "tags": ["MAIL", "WORK"]
+    }
+  ]
+}

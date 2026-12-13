@@ -2750,6 +2750,7 @@ Custom ~org-agenda-custom-commands~ eliminate manual daily planning files by dyn
 - ~C-c a 4~ (*Upcoming Deadlines — 14 Days*): Compact, chronologically sorted list of all open tasks with a ~DEADLINE~ within the next 14 days (ideal for morning triage).
 - ~C-c a i~ (*Inbox Overview*): Unified list of ~inbox.org~ items plus undated Apple Reminders (~reminders-beorg.org~, excluding shopping lists).
 - ~C-c o I~ (*Fast Inbox Processing*): Opens ~inbox.org~ directly on the first item with ~hydra-org-inbox-triage~ for single-key refiling, scheduling, archiving, and cleanup.
+- ~C-c o e~ (*Email → Inbox Sync*): Runs ~scripts/mail2org.py~ asynchronously to pull messages from IMAP ~To-Org~ folders into ~inbox.org~ using macOS Keychain passwords.
 - ~C-c a r~ (*Biweekly Review*): Inbox, ~WAITING~ items, active ~:PROJ:~ headings, and unscheduled ~NEXT~ actions.
 - ~C-c a q~ (*Quarterly / Semester Review*): Active ~:PROJ:~ list alongside ~someday.org~ for strategic pruning.
 - ~C-c o~ (*Org/GTD Hydra*): Single-keypress launcher for all views, arbitrary-date inspection, and quick captures.
@@ -3069,6 +3070,36 @@ Custom ~org-agenda-custom-commands~ eliminate manual daily planning files by dyn
     ("k" outline-previous-visible-heading)
     ("q" (save-buffer) "Quit" :color blue))
 
+  (defun my/org-sync-mail-to-inbox ()
+    "Run `scripts/mail2org.py' asynchronously to fetch IMAP To-Org emails into `inbox.org'."
+    (interactive)
+    (let* ((script (expand-file-name "scripts/mail2org.py" user-emacs-directory))
+           (python (or (executable-find "python3") "/usr/bin/python3"))
+           (buf (get-buffer-create "*mail2org*")))
+      (unless (file-exists-p script)
+        (user-error "mail2org script not found at %s" script))
+      (with-current-buffer buf
+        (erase-buffer))
+      (message "mail2org: pobieram maile z folderów To-Org...")
+      (make-process
+       :name "mail2org"
+       :buffer buf
+       :command (list python script)
+       :sentinel
+       (lambda (proc _event)
+         (when (memq (process-status proc) '(exit signal))
+           (let ((out (string-trim
+                       (with-current-buffer (process-buffer proc)
+                         (buffer-string)))))
+             (if (= (process-exit-status proc) 0)
+                 (progn
+                   (when-let ((inbox-buf (find-buffer-visiting my/org-inbox-file)))
+                     (with-current-buffer inbox-buf
+                       (revert-buffer :ignore-auto :noconfirm)))
+                   (message "%s" (if (string-empty-p out) "mail2org: zakończono." out)))
+               (message "mail2org błąd: %s (szczegóły w buforze *mail2org*)"
+                        (car (split-string out "\n"))))))))))
+
   (defun my/org-process-inbox ()
     "Open `my/org-inbox-file' on the first entry and launch the triage Hydra."
     (interactive)
@@ -3087,11 +3118,11 @@ Custom ~org-agenda-custom-commands~ eliminate manual daily planning files by dyn
     ^---------^--------------------^------------------^-----------^-----------------------^
     _d_: Przegląd dnia (dziś)      _1_: Zadania (dziś)            _i_: Capture → Inbox
     _D_: Przegląd (wybrana data)   _!_: Zadania (wybrana data)    _I_: Czyść Inbox (Triage)
-    _w_: Przegląd tygodnia (7d)    _2_: Pamiętać (dziś)           _g_: Poranna wdzięczność
-    _R_: Przegląd 1–2 tygodnie     _@_: Pamiętać (wybrana data)   _r_: Pamiętać danego dnia
-    _Q_: Przegląd kwartalny        _3_: Wydarzenia (dziś)         _s_: Someday / link / książka
-    _c_: Kalendarz graficzny       _#_: Wydarzenia (wybrana data) _j_: Luźny wpis w dzienniku
-    _v_: Widok Inbox (Agenda)      _4_: Terminy (14 dni)          _f_: Otwórz inbox.org
+    _w_: Przegląd tygodnia (7d)    _2_: Pamiętać (dziś)           _e_: Pobierz maile → Inbox
+    _R_: Przegląd 1–2 tygodnie     _@_: Pamiętać (wybrana data)   _g_: Poranna wdzięczność
+    _Q_: Przegląd kwartalny        _3_: Wydarzenia (dziś)         _r_: Pamiętać danego dnia
+    _c_: Kalendarz graficzny       _#_: Wydarzenia (wybrana data) _s_: Someday / link / książka
+    _v_: Widok Inbox (Agenda)      _4_: Terminy (14 dni)          _j_: Wpis w dzienniku / _f_: inbox
     "
     ("d" (org-agenda nil "d"))
     ("D" my/org-day-overview)
@@ -3109,6 +3140,7 @@ Custom ~org-agenda-custom-commands~ eliminate manual daily planning files by dyn
     ("4" (org-agenda nil "4"))
     ("i" (org-capture nil "i"))
     ("I" my/org-process-inbox)
+    ("e" my/org-sync-mail-to-inbox)
     ("g" (org-capture nil "g"))
     ("r" (org-capture nil "r"))
     ("s" (org-capture nil "s"))
