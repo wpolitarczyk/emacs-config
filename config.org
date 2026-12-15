@@ -2637,8 +2637,9 @@ Org mode turns plain text files into an intuitive, hierarchical information mana
       "Directory holding active low-friction GTD and beorg files.")
     (defvar my/org-inbox-file       (expand-file-name "inbox.org" my/org-gtd-directory))
     (defvar my/org-inbox-mobile-file (expand-file-name "inbox-mobile.org" my/org-gtd-directory))
-    (defvar my/org-inbox-files      (list my/org-inbox-file my/org-inbox-mobile-file)
+    (defvar my/org-inbox-files nil
       "Ordered list of inbox files processed seamlessly as one logical Inbox.")
+    (setq my/org-inbox-files (list my/org-inbox-file my/org-inbox-mobile-file))
     (defvar my/org-work-file        (expand-file-name "work.org" my/org-gtd-directory))
     (defvar my/org-personal-file    (expand-file-name "personal.org" my/org-gtd-directory))
     (defvar my/org-someday-file     (expand-file-name "someday.org" my/org-gtd-directory))
@@ -3077,6 +3078,25 @@ Custom ~org-agenda-custom-commands~ eliminate manual daily planning files by dyn
             (save-buffer))))
       (message "Zarchiwizowano %d zamkniętych pozycji z inboxów." count)))
 
+  (defun my/org-inbox-switch-file ()
+    "Toggle directly between `inbox.org' and `inbox-mobile.org' during triage."
+    (interactive)
+    (let* ((cur (and buffer-file-name (file-truename buffer-file-name)))
+           (target (if (and cur (file-exists-p my/org-inbox-file)
+                            (string= cur (file-truename my/org-inbox-file)))
+                       my/org-inbox-mobile-file
+                     my/org-inbox-file)))
+      (if (file-exists-p target)
+          (progn
+            (save-buffer)
+            (find-file target)
+            (org-show-all)
+            (goto-char (point-min))
+            (if (re-search-forward "^\\*+ " nil t)
+                (beginning-of-line)
+              (message "%s jest pusty!" (file-name-nondirectory target))))
+        (message "Plik %s nie istnieje." target))))
+
   (defhydra hydra-org-inbox-triage (:color red :hint nil)
     "
     ^Czyszczenie Inboxa (Triage)^
@@ -3086,12 +3106,13 @@ Custom ~org-agenda-custom-commands~ eliminate manual daily planning files by dyn
     _W_: → work.org (luźne)       _d_: Deadline (termin) _x_: CANCELLED + archiwum
     _P_: → personal.org (luźne)   _t_: Status TODO/NEXT  _A_: Archiwizuj zamknięte
     _M_: → someday.org (linki)    _g_: Tagi (:REM:/:PROJ:) _j_/_k_: Następny / poprzedni
-    ^ ^                           _,_: Priorytet [#A/#B] _q_: Zapisz i wyjdź
+    _o_: Przełącz inbox/mobile    _,_: Priorytet [#A/#B] _q_: Zapisz i wyjdź
     "
     ("r" (progn (org-refile) (save-buffer) (my/org-inbox--focus-heading)))
     ("W" my/org-inbox-to-work)
     ("P" my/org-inbox-to-personal)
     ("M" my/org-inbox-to-someday)
+    ("o" my/org-inbox-switch-file)
     ("s" org-schedule)
     ("d" org-deadline)
     ("t" org-todo)
@@ -3148,17 +3169,31 @@ Custom ~org-agenda-custom-commands~ eliminate manual daily planning files by dyn
             (hydra-org-inbox-triage/body))
         (message "Inbox (komputer + mobile) jest pusty!"))))
 
+  (defun my/org-process-inbox-mobile ()
+    "Open `my/org-inbox-mobile-file' directly and launch the triage Hydra."
+    (interactive)
+    (unless (file-exists-p my/org-inbox-mobile-file)
+      (user-error "Plik %s nie istnieje" my/org-inbox-mobile-file))
+    (find-file my/org-inbox-mobile-file)
+    (org-show-all)
+    (goto-char (point-min))
+    (if (re-search-forward "^\\*+ " nil t)
+        (progn
+          (beginning-of-line)
+          (hydra-org-inbox-triage/body))
+      (message "inbox-mobile.org jest pusty!")))
+
   (defhydra hydra-org-gtd (:color blue :hint nil)
     "
     ^Przeglądy^                    ^Wyizolowane listy^            ^Przechwytywanie & Inbox^
     ^---------^--------------------^------------------^-----------^-----------------------^
     _d_: Przegląd dnia (dziś)      _1_: Zadania (dziś)            _i_: Capture → Inbox
-    _D_: Przegląd (wybrana data)   _!_: Zadania (wybrana data)    _I_: Czyść Inbox (Triage)
-    _w_: Przegląd tygodnia (7d)    _2_: Pamiętać (dziś)           _e_: Pobierz maile → Inbox
-    _R_: Przegląd 1–2 tygodnie     _@_: Pamiętać (wybrana data)   _g_: Poranna wdzięczność
-    _Q_: Przegląd kwartalny        _3_: Wydarzenia (dziś)         _r_: Pamiętać danego dnia
-    _c_: Kalendarz graficzny       _#_: Wydarzenia (wybrana data) _s_: Someday / link / książka
-    _v_: Widok Inbox (Agenda)      _4_: Terminy (14 dni)          _j_: Wpis w dzienniku / _f_: inbox
+    _D_: Przegląd (wybrana data)   _!_: Zadania (wybrana data)    _I_: Czyść Inbox (oba)
+    _w_: Przegląd tygodnia (7d)    _2_: Pamiętać (dziś)           _m_: Czyść inbox-mobile
+    _R_: Przegląd 1–2 tygodnie     _@_: Pamiętać (wybrana data)   _e_: Pobierz maile → Inbox
+    _Q_: Przegląd kwartalny        _3_: Wydarzenia (dziś)         _g_: Poranna wdzięczność
+    _c_: Kalendarz graficzny       _#_: Wydarzenia (wybrana data) _r_: Pamiętać / _s_: Someday
+    _v_: Widok Inbox (Agenda)      _4_: Terminy (14 dni)          _j_: Dziennik / _f_: inbox.org
     "
     ("d" (org-agenda nil "d"))
     ("D" my/org-day-overview)
@@ -3176,6 +3211,7 @@ Custom ~org-agenda-custom-commands~ eliminate manual daily planning files by dyn
     ("4" (org-agenda nil "4"))
     ("i" (org-capture nil "i"))
     ("I" my/org-process-inbox)
+    ("m" my/org-process-inbox-mobile)
     ("e" my/org-sync-mail-to-inbox)
     ("g" (org-capture nil "g"))
     ("r" (org-capture nil "r"))
