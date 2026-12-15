@@ -2609,7 +2609,7 @@ Org mode turns plain text files into an intuitive, hierarchical information mana
 - ~org-highlight-latex-and-related '("latex" "script" "entities")~: Provides real-time syntax highlighting for inline/display LaTeX math formulas (~$...$~, ~\[...\]~), super/subscripts (~x^2~, ~a_i~), and LaTeX entities (~\alpha~, ~\to~).
 
 *** Dynamic Agenda, Refiling & Capture
-- ~org-agenda-files~: Explicitly tracks only the active GTD files (~inbox.org~, ~work.org~, ~personal.org~) plus beorg's read-only exports (~calendar-beorg.org~ and ~reminders-beorg.org~), refreshed automatically before opening Agenda so newly synced files are discovered without restarting Emacs. Reference files (~someday.org~, ~journal.org~) stay out of the daily Agenda for speed and focus.
+- ~org-agenda-files~: Explicitly tracks only the active GTD files (~inbox.org~, ~inbox-mobile.org~, ~work.org~, ~personal.org~) plus beorg's read-only exports (~calendar-beorg.org~ and ~reminders-beorg.org~), refreshed automatically before opening Agenda so newly synced files are discovered without restarting Emacs. Splitting desktop (~inbox.org~) and mobile (~inbox-mobile.org~) inboxes prevents Dropbox sync conflicts while both share ~:INBOX:~ and merge seamlessly in Agenda and triage. Reference files (~someday.org~, ~journal.org~) stay out of the daily Agenda for speed and focus.
 - ~org-default-notes-file~: Directs quick captures to ~inbox.org~.
 - ~org-refile-targets~: Scoped exclusively to ~work.org~ (level 3), ~personal.org~ (level 3), and ~someday.org~ (level 2), excluding read-only calendar and journal buffers.
 - ~org-capture-templates~: Ultra-light templates for 1-line Inbox capture (~i~), date-bound reminders (~r~), morning gratitude (~g~), Someday/reading links (~s~), biweekly/quarterly review notes (~w~/~q~), and freeform journal entries (~j~).
@@ -2633,15 +2633,18 @@ Org mode turns plain text files into an intuitive, hierarchical information mana
                             "~/Dropbox/org"))
               "~/Dropbox/org"))
 
-    (defvar my/org-gtd-directory (expand-file-name "gtd" org-directory)
+    (defvar my/org-gtd-directory    (expand-file-name "gtd" org-directory)
       "Directory holding active low-friction GTD and beorg files.")
-    (defvar my/org-inbox-file    (expand-file-name "inbox.org" my/org-gtd-directory))
-    (defvar my/org-work-file     (expand-file-name "work.org" my/org-gtd-directory))
-    (defvar my/org-personal-file (expand-file-name "personal.org" my/org-gtd-directory))
-    (defvar my/org-someday-file  (expand-file-name "someday.org" my/org-gtd-directory))
-    (defvar my/org-journal-file  (expand-file-name "journal.org" my/org-gtd-directory))
-    (defvar my/org-calendar-file  (expand-file-name "calendar-beorg.org" my/org-gtd-directory))
-    (defvar my/org-reminders-file (expand-file-name "reminders-beorg.org" my/org-gtd-directory))
+    (defvar my/org-inbox-file       (expand-file-name "inbox.org" my/org-gtd-directory))
+    (defvar my/org-inbox-mobile-file (expand-file-name "inbox-mobile.org" my/org-gtd-directory))
+    (defvar my/org-inbox-files      (list my/org-inbox-file my/org-inbox-mobile-file)
+      "Ordered list of inbox files processed seamlessly as one logical Inbox.")
+    (defvar my/org-work-file        (expand-file-name "work.org" my/org-gtd-directory))
+    (defvar my/org-personal-file    (expand-file-name "personal.org" my/org-gtd-directory))
+    (defvar my/org-someday-file     (expand-file-name "someday.org" my/org-gtd-directory))
+    (defvar my/org-journal-file     (expand-file-name "journal.org" my/org-gtd-directory))
+    (defvar my/org-calendar-file    (expand-file-name "calendar-beorg.org" my/org-gtd-directory))
+    (defvar my/org-reminders-file   (expand-file-name "reminders-beorg.org" my/org-gtd-directory))
 
     ;; Minimal low-friction TODO states and tags (no forced @ notes)
     (setq org-todo-keywords
@@ -2676,11 +2679,11 @@ Org mode turns plain text files into an intuitive, hierarchical information mana
       "Populate `org-agenda-files' with existing active GTD and beorg sync files."
       (setq org-agenda-files
             (cl-remove-if-not #'file-exists-p
-                              (list my/org-inbox-file
-                                    my/org-work-file
-                                    my/org-personal-file
-                                    my/org-calendar-file
-                                    my/org-reminders-file))))
+                              (append my/org-inbox-files
+                                      (list my/org-work-file
+                                            my/org-personal-file
+                                            my/org-calendar-file
+                                            my/org-reminders-file)))))
 
     (my/org-refresh-agenda-files)
     (advice-add 'org-agenda :before #'my/org-refresh-agenda-files)
@@ -2898,9 +2901,9 @@ Custom ~org-agenda-custom-commands~ eliminate manual daily planning files by dyn
                           (org-agenda-skip-function #'my/org-skip-unless-regular-task)
                           (org-agenda-sorting-strategy '(deadline-up priority-down category-keep))))))
 
-            ("i" "Inbox (inbox.org + Apple Przypomnienia bez daty)"
+            ("i" "Inbox (inbox.org + inbox-mobile.org + Apple Przypomnienia bez daty)"
              ((tags-todo "+INBOX"
-                         ((org-agenda-overriding-header "Inbox (inbox.org) — C-c o I aby przetworzyć")))
+                         ((org-agenda-overriding-header "Inbox (inbox.org + inbox-mobile.org) — C-c o I aby przetworzyć")))
               (tags-todo "-Zakupy-Shopping"
                          ((org-agenda-overriding-header "Apple Przypomnienia bez daty (reminders-beorg.org)")
                           (org-agenda-files (when (file-exists-p my/org-reminders-file)
@@ -2911,7 +2914,7 @@ Custom ~org-agenda-custom-commands~ eliminate manual daily planning files by dyn
 
             ("r" "Przegląd co 1–2 tygodnie"
              ((tags-todo "+INBOX"
-                         ((org-agenda-overriding-header "1a. Inbox (inbox.org) do opróżnienia")))
+                         ((org-agenda-overriding-header "1a. Inbox (inbox.org + inbox-mobile.org) do opróżnienia")))
               (tags-todo "-Zakupy-Shopping"
                          ((org-agenda-overriding-header "1b. Apple Przypomnienia bez daty (reminders-beorg.org)")
                           (org-agenda-files (when (file-exists-p my/org-reminders-file)
@@ -2978,15 +2981,44 @@ Custom ~org-agenda-custom-commands~ eliminate manual daily planning files by dyn
       (with-current-buffer (find-file-noselect target-file)
         (save-buffer))))
 
+  (defun my/org-inbox--file-has-headings-p (file)
+    "Return non-nil if FILE exists and contains at least one Org heading."
+    (and (file-exists-p file)
+         (with-current-buffer (find-file-noselect file)
+           (save-excursion
+             (goto-char (point-min))
+             (re-search-forward "^\\*+ " nil t)))))
+
+  (defun my/org-inbox--next-nonempty-file ()
+    "Return the first existing file in `my/org-inbox-files' that has headings."
+    (cl-find-if #'my/org-inbox--file-has-headings-p my/org-inbox-files))
+
   (defun my/org-inbox--focus-heading ()
-    "Ensure point is on an Org heading in the current buffer, or report empty inbox."
-    (if (org-at-heading-p)
-        (beginning-of-line)
+    "Focus an Org heading in the current inbox buffer, or seamlessly switch to the next non-empty inbox file."
+    (cond
+     ((org-at-heading-p)
+      (beginning-of-line)
+      t)
+     ((save-excursion
+        (goto-char (point-min))
+        (re-search-forward "^\\*+ " nil t))
       (goto-char (point-min))
-      (if (re-search-forward "^\\*+ " nil t)
-          (beginning-of-line)
-        (message "Inbox jest pusty!")
-        nil)))
+      (re-search-forward "^\\*+ " nil t)
+      (beginning-of-line)
+      t)
+     (t
+      (let ((next-file (my/org-inbox--next-nonempty-file)))
+        (if next-file
+            (progn
+              (find-file next-file)
+              (org-show-all)
+              (goto-char (point-min))
+              (re-search-forward "^\\*+ " nil t)
+              (beginning-of-line)
+              (message "Przechodzę do %s..." (file-name-nondirectory next-file))
+              t)
+          (message "Inbox (komputer + mobile) jest pusty!")
+          nil)))))
 
   (defun my/org-inbox-to-work ()
     "Quickly refile current inbox item to work.org loose tasks."
@@ -3030,18 +3062,20 @@ Custom ~org-agenda-custom-commands~ eliminate manual daily planning files by dyn
       (my/org-inbox--focus-heading)))
 
   (defun my/org-inbox-archive-closed ()
-    "Archive all DONE and CANCELLED entries in `my/org-inbox-file'."
+    "Archive all DONE and CANCELLED entries across all `my/org-inbox-files'."
     (interactive)
     (make-directory (expand-file-name "archive" my/org-gtd-directory) t)
     (let ((count 0))
-      (with-current-buffer (find-file-noselect my/org-inbox-file)
-        (save-excursion
-          (goto-char (point-max))
-          (while (re-search-backward "^\\*+ +\\(?:DONE\\|CANCELLED\\)\\b" nil t)
-            (org-archive-subtree)
-            (setq count (1+ count))))
-        (save-buffer))
-      (message "Zarchiwizowano %d zamkniętych pozycji z inbox.org." count)))
+      (dolist (file my/org-inbox-files)
+        (when (file-exists-p file)
+          (with-current-buffer (find-file-noselect file)
+            (save-excursion
+              (goto-char (point-max))
+              (while (re-search-backward "^\\*+ +\\(?:DONE\\|CANCELLED\\)\\b" nil t)
+                (org-archive-subtree)
+                (setq count (1+ count))))
+            (save-buffer))))
+      (message "Zarchiwizowano %d zamkniętych pozycji z inboxów." count)))
 
   (defhydra hydra-org-inbox-triage (:color red :hint nil)
     "
@@ -3101,16 +3135,18 @@ Custom ~org-agenda-custom-commands~ eliminate manual daily planning files by dyn
                         (car (split-string out "\n"))))))))))
 
   (defun my/org-process-inbox ()
-    "Open `my/org-inbox-file' on the first entry and launch the triage Hydra."
+    "Open the first non-empty file in `my/org-inbox-files' and launch the triage Hydra."
     (interactive)
-    (find-file my/org-inbox-file)
-    (org-show-all)
-    (goto-char (point-min))
-    (if (re-search-forward "^\\*+ " nil t)
-        (progn
-          (beginning-of-line)
-          (hydra-org-inbox-triage/body))
-      (message "Inbox jest pusty!")))
+    (let ((next-file (my/org-inbox--next-nonempty-file)))
+      (if next-file
+          (progn
+            (find-file next-file)
+            (org-show-all)
+            (goto-char (point-min))
+            (re-search-forward "^\\*+ " nil t)
+            (beginning-of-line)
+            (hydra-org-inbox-triage/body))
+        (message "Inbox (komputer + mobile) jest pusty!"))))
 
   (defhydra hydra-org-gtd (:color blue :hint nil)
     "
