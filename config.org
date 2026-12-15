@@ -3097,24 +3097,120 @@ Custom ~org-agenda-custom-commands~ eliminate manual daily planning files by dyn
               (message "%s jest pusty!" (file-name-nondirectory target))))
         (message "Plik %s nie istnieje." target))))
 
+  (defun my/org--read-date-and-time (prompt-prefix)
+    "Read a date via `org-read-date', then optionally a time (HH:MM or HH:MM-HH:MM)."
+    (let* ((date (org-read-date nil nil nil (format "%s (data): " prompt-prefix)))
+           (time (if (string-match-p "[0-9]:[0-9]" date)
+                     ""
+                   (string-trim
+                    (read-string (format "%s (godzina, np. 10:00 lub 10:00-11:30, Enter = brak): "
+                                         prompt-prefix))))))
+      (if (string-empty-p time)
+          date
+        (format "%s %s" date time))))
+
+  (defun my/org-inbox-schedule-with-time ()
+    "Set SCHEDULED on current entry with explicit date and time prompts."
+    (interactive)
+    (org-schedule nil (my/org--read-date-and-time "Scheduled")))
+
+  (defun my/org-inbox-deadline-with-time ()
+    "Set DEADLINE on current entry with explicit date and time prompts."
+    (interactive)
+    (org-deadline nil (my/org--read-date-and-time "Deadline")))
+
+  (defvar-local my/org-inbox-edit--base-buffer nil
+    "Base inbox buffer associated with an indirect inbox edit buffer.")
+
+  (defvar-local my/org-inbox-edit--marker nil
+    "Marker pointing to the edited heading in the base inbox buffer.")
+
+  (defvar my/org-inbox-edit-mode-map
+    (let ((map (make-sparse-keymap)))
+      (define-key map (kbd "C-c C-c") #'my/org-inbox-edit-finish) ; @ignore
+      (define-key map (kbd "C-c C-k") #'my/org-inbox-edit-cancel) ; @ignore
+      map)
+    "Keymap for `my/org-inbox-edit-mode'.")
+
+  (define-minor-mode my/org-inbox-edit-mode
+    "Minor mode for editing a single narrowed inbox entry."
+    :lighter " InboxEdit"
+    :keymap my/org-inbox-edit-mode-map
+    (if my/org-inbox-edit-mode
+        (setq-local header-line-format
+                    " Edycja wpisu z Inboxa — C-c C-c: zapisz i wróć do triage | C-c C-k: wróć do triage")
+      (kill-local-variable 'header-line-format)))
+
+  (defun my/org-inbox-edit--close (save-first)
+    "Close the indirect edit buffer, optionally saving, and resume triage Hydra."
+    (let ((base my/org-inbox-edit--base-buffer)
+          (mk my/org-inbox-edit--marker)
+          (edit-buf (current-buffer)))
+      (when (and save-first (buffer-live-p base))
+        (with-current-buffer base
+          (save-buffer)))
+      (when (buffer-live-p edit-buf)
+        (quit-window t))
+      (when (buffer-live-p base)
+        (pop-to-buffer-same-window base)
+        (when (and mk (marker-buffer mk))
+          (goto-char mk)
+          (set-marker mk nil))
+        (my/org-inbox--focus-heading)
+        (hydra-org-inbox-triage/body))))
+
+  (defun my/org-inbox-edit-finish ()
+    "Save edits to the inbox entry, close the edit buffer, and resume triage."
+    (interactive)
+    (my/org-inbox-edit--close t))
+
+  (defun my/org-inbox-edit-cancel ()
+    "Close the indirect edit buffer and resume triage."
+    (interactive)
+    (my/org-inbox-edit--close nil))
+
+  (defun my/org-inbox-edit-entry ()
+    "Open only the current inbox entry in an indirect Org buffer for focused editing."
+    (interactive)
+    (unless (org-at-heading-p)
+      (my/org-inbox--focus-heading))
+    (when (org-at-heading-p)
+      (let* ((base (current-buffer))
+             (mk (copy-marker (line-beginning-position)))
+             (title (nth 4 (org-heading-components)))
+             (buf-name (format "*Inbox Edit: %s*"
+                               (truncate-string-to-width (or title "entry") 40 nil nil "…")))
+             (edit-buf (make-indirect-buffer base (generate-new-buffer-name buf-name) t)))
+        (with-current-buffer edit-buf
+          (goto-char mk)
+          (org-narrow-to-subtree)
+          (org-show-subtree)
+          (setq-local my/org-inbox-edit--base-buffer base)
+          (setq-local my/org-inbox-edit--marker mk)
+          (my/org-inbox-edit-mode 1))
+        (pop-to-buffer edit-buf))))
+
   (defhydra hydra-org-inbox-triage (:color red :hint nil)
     "
     ^Czyszczenie Inboxa (Triage)^
-    ^Przenieś (Refile)^           ^Dopisz metadane^      ^Zamknij / Nawigacja^
-    ^-----------------^-----------^---------------^------^-------------------^
-    _r_: Refile (wybierz cel)     _s_: Schedule (data)   _D_: DONE + archiwum
-    _W_: → work.org (luźne)       _d_: Deadline (termin) _x_: CANCELLED + archiwum
-    _P_: → personal.org (luźne)   _t_: Status TODO/NEXT  _A_: Archiwizuj zamknięte
-    _M_: → someday.org (linki)    _g_: Tagi (:REM:/:PROJ:) _j_/_k_: Następny / poprzedni
-    _o_: Przełącz inbox/mobile    _,_: Priorytet [#A/#B] _q_: Zapisz i wyjdź
+    ^Przenieś (Refile)^           ^Metadane & Edycja^            ^Zamknij / Nawigacja^
+    ^-----------------^-----------^-----------------^------------^-------------------^
+    _r_: Refile (wybierz cel)     _e_: Edytuj wpis (bufor)       _D_: DONE + archiwum
+    _W_: → work.org (luźne)       _s_/_S_: Schedule (data/+godz) _x_: CANCELLED + archiwum
+    _P_: → personal.org (luźne)   _d_/_L_: Deadline (data/+godz) _A_: Archiwizuj zamknięte
+    _M_: → someday.org (linki)    _t_: Status TODO/NEXT          _j_/_k_: Następny / poprzedni
+    _o_: Przełącz inbox/mobile    _g_: Tagi  _,_: Priorytet      _q_: Zapisz i wyjdź
     "
     ("r" (progn (org-refile) (save-buffer) (my/org-inbox--focus-heading)))
     ("W" my/org-inbox-to-work)
     ("P" my/org-inbox-to-personal)
     ("M" my/org-inbox-to-someday)
     ("o" my/org-inbox-switch-file)
+    ("e" my/org-inbox-edit-entry :color blue)
     ("s" org-schedule)
+    ("S" my/org-inbox-schedule-with-time)
     ("d" org-deadline)
+    ("L" my/org-inbox-deadline-with-time)
     ("t" org-todo)
     ("g" org-set-tags-command)
     ("," org-priority)
