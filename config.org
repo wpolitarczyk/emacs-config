@@ -2936,7 +2936,17 @@ Custom ~org-agenda-custom-commands~ eliminate manual daily planning files by dyn
                     ((org-agenda-overriding-header "Aktywne projekty (:PROJ:) — co zamrozić?")))
               (tags "LEVEL<=2"
                     ((org-agenda-overriding-header "Someday / Maybe i lista do przeczytania")
-                     (org-agenda-files (list my/org-someday-file)))))))))
+                     (org-agenda-files (list my/org-someday-file))))))))
+
+    (defun my/org-agenda-scroll-to-top ()
+      "Scroll the Org Agenda buffer and its window to the top."
+      (goto-char (point-min))
+      (let ((win (get-buffer-window (current-buffer) t)))
+        (when win
+          (set-window-point win (point-min))
+          (set-window-start win (point-min) t))))
+
+    (add-hook 'org-agenda-finalize-hook #'my/org-agenda-scroll-to-top 90))
 
   (defvar org-agenda-start-day)
 
@@ -3119,6 +3129,101 @@ Custom ~org-agenda-custom-commands~ eliminate manual daily planning files by dyn
     (interactive)
     (org-deadline nil (my/org--read-date-and-time "Deadline")))
 
+  (defun my/org-archive--default-rotation-year ()
+    "Return default archive rotation year (previous year in Jan-Mar, current otherwise)."
+    (let* ((now (decode-time))
+           (month (nth 4 now))
+           (year (nth 5 now)))
+      (if (<= month 3) (1- year) year)))
+
+  (defun my/org-journal-rotate (&optional year)
+    "Move top-level `* YEAR' subtree from `my/org-journal-file' to `gtd/archive/YEAR/journal.org'.
+Returns non-nil if a subtree was rotated, nil otherwise."
+    (interactive
+     (list (read-number "Rok dla rotacji dziennika: "
+                        (my/org-archive--default-rotation-year))))
+    (let* ((target-year (or year (my/org-archive--default-rotation-year)))
+           (year-str (number-to-string target-year))
+           (archive-dir (expand-file-name "archive" my/org-gtd-directory))
+           (year-dir (expand-file-name year-str archive-dir))
+           (dest (expand-file-name "journal.org" year-dir))
+           (heading-re (format "^\\* %s\\b" (regexp-quote year-str)))
+           (moved nil))
+      (when (file-exists-p my/org-journal-file)
+        (let ((existing-buf (find-buffer-visiting my/org-journal-file)))
+          (with-current-buffer (or existing-buf (find-file-noselect my/org-journal-file))
+            (save-excursion
+              (save-restriction
+                (widen)
+                (goto-char (point-min))
+                (when (re-search-forward heading-re nil t)
+                  (let* ((start (line-beginning-position))
+                         (end (save-excursion
+                                (if (re-search-forward "^\\* " nil t)
+                                    (line-beginning-position)
+                                  (point-max))))
+                         (content (buffer-substring-no-properties start end)))
+                    (make-directory year-dir t)
+                    (if (file-exists-p dest)
+                        (with-temp-buffer
+                          (insert "\n" content)
+                          (append-to-file (point-min) (point-max) dest))
+                      (with-temp-file dest
+                        (insert (format "#+TITLE: Journal & Reviews (%s)\n#+STARTUP: overview\n\n"
+                                        year-str)
+                                content)))
+                    (delete-region start end)
+                    (save-buffer)
+                    (setq moved t)))))
+            (unless existing-buf
+              (kill-buffer (current-buffer))))))
+      (when (called-interactively-p 'any)
+        (if moved
+            (message "Zrotowano dziennik za rok %s do %s." year-str dest)
+          (message "Brak wpisów za rok %s w %s." year-str my/org-journal-file)))
+      moved))
+
+  (defun my/org-archive-rotate (&optional year)
+    "Rotate non-empty `*.org_archive' files and `journal.org' year subtree into `gtd/archive/YEAR/'.
+If a target file already exists in `gtd/archive/YEAR/', append the
+contents instead of overwriting."
+    (interactive
+     (list (read-number "Rok dla rotacji archiwów: "
+                        (my/org-archive--default-rotation-year))))
+    (let* ((target-year (or year (my/org-archive--default-rotation-year)))
+           (archive-dir (expand-file-name "archive" my/org-gtd-directory))
+           (year-dir (expand-file-name (number-to-string target-year) archive-dir))
+           (files (when (file-directory-p archive-dir)
+                    (directory-files archive-dir t "\\.org_archive\\'")))
+           (rotated 0)
+           (journal-rotated nil))
+      (dolist (file files)
+        (when (file-regular-p file)
+          (let ((buf (find-buffer-visiting file)))
+            (when buf
+              (with-current-buffer buf
+                (when (buffer-modified-p)
+                  (save-buffer)))
+              (kill-buffer buf)))
+          (when (> (file-attribute-size (file-attributes file)) 0)
+            (make-directory year-dir t)
+            (let ((dest (expand-file-name (file-name-nondirectory file) year-dir)))
+              (if (file-exists-p dest)
+                  (progn
+                    (with-temp-buffer
+                      (insert "\n")
+                      (insert-file-contents file)
+                      (append-to-file (point-min) (point-max) dest))
+                    (delete-file file))
+                (rename-file file dest)))
+            (setq rotated (1+ rotated)))))
+      (setq journal-rotated (my/org-journal-rotate target-year))
+      (message "Zrotowano %d %s%s do %s."
+               rotated
+               (if (= rotated 1) "plik archiwum" "plików archiwum")
+               (if journal-rotated " + journal.org" "")
+               year-dir)))
+
   (defvar-local my/org-inbox-edit--base-buffer nil
     "Base inbox buffer associated with an indirect inbox edit buffer.")
 
@@ -3290,6 +3395,7 @@ Custom ~org-agenda-custom-commands~ eliminate manual daily planning files by dyn
     _Q_: Przegląd kwartalny        _3_: Wydarzenia (dziś)         _g_: Poranna wdzięczność
     _c_: Kalendarz graficzny       _#_: Wydarzenia (wybrana data) _r_: Pamiętać / _s_: Someday
     _v_: Widok Inbox (Agenda)      _4_: Terminy (14 dni)          _j_: Dziennik / _f_: inbox.org
+    _A_: Rotuj archiwa (rocznie)
     "
     ("d" (org-agenda nil "d"))
     ("D" my/org-day-overview)
@@ -3314,6 +3420,7 @@ Custom ~org-agenda-custom-commands~ eliminate manual daily planning files by dyn
     ("s" (org-capture nil "s"))
     ("j" (org-capture nil "j"))
     ("f" (find-file my/org-inbox-file))
+    ("A" my/org-archive-rotate)
     ("q" nil "Quit"))
 
   ;; @key Org Mode & GTD Task Management | *Org/GTD Hub*: Daily/weekly views, isolated lists & quick capture
