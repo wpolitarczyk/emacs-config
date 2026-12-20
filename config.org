@@ -1571,6 +1571,128 @@ When integrated into Emacs' native ~xref~ system, it serves as an instant defini
     (setq ai-code-backend 'gemini-cli))
 #+end_src
 
+*** Agentic Coding (agent-shell)
+
+~agent-shell~ provides a native Emacs ~comint-mode~ interface to external AI coding agents (Claude Code, Codex, and Google Antigravity / Gemini CLI) over the Agent Client Protocol (ACP). Unlike running agent CLIs in a raw terminal, ~agent-shell~ gives you standard Emacs buffer navigation, yanking, and uniform keybindings across providers.
+
+- *Repository*: [[https://github.com/xenodium/agent-shell][xenodium/agent-shell on GitHub]]
+
+*Prerequisites & Authentication:*
+- Ensure the corresponding agent CLIs (~claude~, ~codex~, ~agy~ / ~gemini~) are installed and on your ~$PATH~.
+- Configure provider authentication (API keys or login mode) in ~private.el~ so secrets stay out of version control, for example:
+  #+begin_example
+  ;; Claude Code (Anthropic)
+  (setq agent-shell-anthropic-authentication
+        (agent-shell-anthropic-make-authentication :login t))
+  ;; Or with an API key:
+  ;; (setq agent-shell-anthropic-authentication
+  ;;       (agent-shell-anthropic-make-authentication :api-key "sk-ant-..."))
+
+  ;; OpenAI / Codex
+  (setq agent-shell-openai-authentication
+        (agent-shell-openai-make-authentication :api-key "sk-..."))
+
+  ;; Google / Antigravity / Gemini
+  (setq agent-shell-google-authentication
+        (agent-shell-google-make-authentication :api-key "AIza..."))
+  #+end_example
+
+#+begin_src emacs-lisp
+  (use-package agent-shell
+    :commands (agent-shell
+               agent-shell-toggle
+               agent-shell-anthropic-start-claude-code
+               agent-shell-google-start-gemini))
+
+  (defhydra hydra-agent-shell (:color blue :hint nil)
+    "
+  Agent Shell (ACP):
+    _s_: Start / Toggle shell   _c_: Claude Code
+    _n_: New shell (C-u)        _g_: Google Gemini
+    _t_: Toggle shell           _q_: Quit
+  "
+    ("s" agent-shell)
+    ("n" (lambda ()
+           (interactive)
+           (let ((current-prefix-arg '(4)))
+             (call-interactively #'agent-shell))))
+    ("t" agent-shell-toggle)
+    ("c" agent-shell-anthropic-start-claude-code)
+    ("g" agent-shell-google-start-gemini)
+    ("q" nil "Exit"))
+
+  (global-set-key (kbd "C-c G") #'hydra-agent-shell/body) ; @key Coding & AI Intelligence | Open agent-shell AI agents Hydra
+#+end_src
+
+*** Inline LLM Client (gptel)
+
+~gptel~ is a lightweight, asynchronous LLM client for Emacs. It is ideal for quick inline editing, refactoring regions (~gptel-rewrite~), and Org/Markdown chat buffers without spinning up a full coding agent.
+
+- *Repository*: [[https://github.com/karthink/gptel][karthink/gptel on GitHub]]
+- *NonGNU ELPA*: [[https://elpa.nongnu.org/nongnu/gptel.html][gptel on NonGNU ELPA]]
+
+*Setup Instructions:*
+1. **Install the package:** Reload Emacs (or run ~M-x package-refresh-contents~) so ~use-package~ installs ~gptel~ from NonGNU ELPA / MELPA.
+2. **Provide your API key(s):** Choose *one* of the following methods (using ~authinfo.gpg~ or ~private.el~ is recommended so keys are never committed to Git):
+   - *Option A — =~/.authinfo.gpg= (recommended):*
+     Add entries for the hosts you use, then ~gptel~ reads them automatically via ~auth-source~:
+     #+begin_example
+     machine api.anthropic.com login apikey password sk-ant-...
+     machine api.openai.com login apikey password sk-...
+     machine generativelanguage.googleapis.com login apikey password AIza...
+     #+end_example
+   - *Option B — =private.el=:*
+     Register backends with explicit keys or ~auth-source~ lookups in your untracked ~private.el~:
+     #+begin_example
+     (with-eval-after-load 'gptel
+       (setq gptel-api-key "sk-...") ; OpenAI default key
+       (gptel-make-anthropic "Claude"
+         :stream t
+         :key "sk-ant-...")
+       (gptel-make-gemini "Gemini"
+         :stream t
+         :key "AIza..."))
+     #+end_example
+   - *Option C — Environment variables:*
+     Export ~OPENAI_API_KEY~, ~ANTHROPIC_API_KEY~, or ~GEMINI_API_KEY~ in your shell; ~exec-path-from-shell~ imports them into GUI Emacs.
+3. **Select a model & backend:** Press ~C-c g~ to open ~hydra-gptel~, then press ~m~ (~gptel-menu~) to switch between backends (Claude, OpenAI, Gemini), models, and system directives on the fly.
+
+#+begin_src emacs-lisp
+  (use-package gptel
+    :commands (gptel gptel-send gptel-menu gptel-rewrite)
+    :custom
+    (gptel-default-mode 'org-mode)
+    :config
+    ;; Register Anthropic (Claude) backend using auth-source by default
+    (gptel-make-anthropic "Claude"
+      :stream t
+      :key #'gptel-api-key-from-auth-source)
+
+    ;; Register Google (Gemini) backend using auth-source by default
+    (gptel-make-gemini "Gemini"
+      :stream t
+      :key #'gptel-api-key-from-auth-source))
+
+  (defhydra hydra-gptel (:color blue :hint nil)
+    "
+  gptel (Inline LLM):
+    _g_: Open chat buffer       _m_: Transient menu (model/backend)
+    _s_: Send prompt / region   _r_: Rewrite / refactor region
+    _S_: Send with menu (C-u)   _q_: Quit
+  "
+    ("g" gptel)
+    ("s" gptel-send)
+    ("S" (lambda ()
+           (interactive)
+           (let ((current-prefix-arg '(4)))
+             (call-interactively #'gptel-send))))
+    ("m" gptel-menu)
+    ("r" gptel-rewrite)
+    ("q" nil "Exit"))
+
+  (global-set-key (kbd "C-c g") #'hydra-gptel/body) ; @key Coding & AI Intelligence | Open gptel inline LLM Hydra
+#+end_src
+
 ** Language Server Protocol (LSP Mode)
 
 *** LSP Mode & LSP UI

@@ -206,3 +206,5 @@ Hydras group related multi-step commands into interactive transient menus. Once 
 | ~C-c H~   | ~hydra-apropos~     | Deep query: commands (~c~), variables (~v~), documentation (~d~), library (~l~)                     |
 | ~<f3>~    | ~hydra-macro~       | Keyboard macros: record (~j~), end (~l~), call (~e~), counter (~n~), ring (~i~/~k~)                 |
 | ~C-c o~   | ~hydra-org-gtd~     | Org/GTD: daily/weekly (~d~/~w~), isolated lists (~1~/~2~/~3~), reviews (~R~/~Q~), capture (~i~/~g~) |
+| ~C-c G~   | ~hydra-agent-shell~ | Open agent-shell AI agents Hydra                                                                    |
+| ~C-c g~   | ~hydra-gptel~       | Open gptel inline LLM Hydra                                                                         |
